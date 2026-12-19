@@ -509,7 +509,27 @@
   "AllAttachments": {
     "noAttachments": "No attachments have been added yet"
   },
+  "Mcp": {
+    "expiry": "Previously issued download links remain valid until they expire.",
+    "title": "MCP connections",
+    "ask": "Allow access to BudgetBuddyDE?",
+    "account": "Signed in as",
+    "callback": "Redirect URI",
+    "allow": "Allow",
+    "deny": "Deny",
+    "revoke": "Revoke",
+    "empty": "No active connections",
+    "error": "Request failed. Please try again.",
+    "retry": "Retry",
+    "mcp:tools": "List and call tools",
+    "mcp:read": "Read financial data",
+    "mcp:write": "Create and edit financial data",
+    "mcp:destructive": "Delete data and replace budget categories",
+    "mcp:attachments": "Read attachments and download links",
+    "offline_access": "Renew access without signing in again"
+  },
   "ProfileHeader": {
+    "mcp": "MCP connections",
     "profile": "Profile",
     "apiKeys": "API Keys"
   },

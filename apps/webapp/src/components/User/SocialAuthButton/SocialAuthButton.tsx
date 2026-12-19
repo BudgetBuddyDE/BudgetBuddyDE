@@ -32,7 +32,9 @@ export const SocialAuthButton: React.FC<SocialAuthButton> = ({provider, ...butto
       const result = await authClient.signIn.social({
         provider: provider,
         requestSignUp: true,
-        callbackURL: `${window.location.origin}/dashboard`,
+        callbackURL: new URLSearchParams(window.location.search).has('sig')
+          ? window.location.origin + '/oauth/consent' + window.location.search
+          : `${window.location.origin}/dashboard`,
       });
       if (result.error) throw result.error;
 

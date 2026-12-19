@@ -580,7 +580,27 @@
   "AllAttachments": {
     "noAttachments": "Es wurden noch keine Anhänge hinzugefügt"
   },
+  "Mcp": {
+    "expiry": "Bereits ausgestellte Downloadlinks bleiben bis zu ihrem Ablauf gültig.",
+    "title": "MCP-Verbindungen",
+    "ask": "Zugriff auf BudgetBuddyDE erlauben?",
+    "account": "Angemeldet als",
+    "callback": "Rücksprungadresse",
+    "allow": "Erlauben",
+    "deny": "Ablehnen",
+    "revoke": "Widerrufen",
+    "empty": "Keine aktiven Verbindungen",
+    "error": "Anfrage fehlgeschlagen. Bitte erneut versuchen.",
+    "retry": "Erneut versuchen",
+    "mcp:tools": "Tools auflisten und aufrufen",
+    "mcp:read": "Finanzdaten lesen",
+    "mcp:write": "Finanzdaten anlegen und ändern",
+    "mcp:destructive": "Daten löschen und Budgetkategorien ersetzen",
+    "mcp:attachments": "Anhänge und Downloadlinks lesen",
+    "offline_access": "Zugriff ohne erneute Anmeldung verlängern"
+  },
   "ProfileHeader": {
+    "mcp": "MCP-Verbindungen",
     "profile": "Profil",
     "apiKeys": "API-Schlüssel"
   },

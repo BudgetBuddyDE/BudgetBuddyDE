@@ -31,6 +31,7 @@ export default function SignInPage() {
       fetchOptions: {
         onError: ctx => {
           showSnackbar({message: ctx.error.message});
+          if (searchParams?.has('sig')) return;
           // Set email as query-param on errors
           const params = new URLSearchParams();
           if (email) {
@@ -42,7 +43,7 @@ export default function SignInPage() {
           showSnackbar({
             message: t('signedInRedirect'),
           });
-          redirect('/dashboard');
+          if (!searchParams?.has('sig')) redirect('/dashboard');
         },
       },
     });
