@@ -1,47 +1,38 @@
+import {AsyncLocalStorage} from 'node:async_hooks';
 import {randomUUID} from 'node:crypto';
-import type {LogLevel} from '@budgetbuddyde/logger';
+import {requestScope} from '@budgetbuddyde/logger/node';
 import type {NextFunction, Request, Response} from 'express';
-import {config} from '../config';
 import {logger} from '../lib/logger';
-import type {RequestContext} from '../types';
-
 export const requestLogger = logger.child({module: 'request'});
-
-export function logRequest(req: Request, res: Response, next: NextFunction): void {
-  const startedAt = process.hrtime.bigint();
-  const requestId = (req.headers['x-request-id'] as string | undefined) ?? randomUUID();
+export function logRequest(req: Request, res: Response, next: NextFunction) {
+  const incoming = req.headers['x-request-id'];
+  const requestId = typeof incoming === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(incoming) ? incoming : randomUUID();
   res.setHeader('X-Request-Id', requestId);
+  requestScope(() => {
+    const start = performance.now();
+    let logged = false;
+    const finish = AsyncLocalStorage.bind((aborted: boolean) => {
+      if (logged) return;
+      logged = true;
+      const responseCode = aborted ? 499 : res.statusCode;
+      const base =
+        /^\/api\/(transaction|category|budget|paymentMethod|recurringPayment|attachment|application|insights|preference)(?=\/|\?|$)/.exec(
+          req.originalUrl,
+        )?.[0] ?? '';
+      const pattern = typeof req.route?.path === 'string' ? req.route.path : '';
+      const route = pattern.startsWith('/api/') ? pattern : base + (pattern === '/' ? '' : pattern);
 
-  res.on('finish', () => {
-    const statusCode = res.statusCode;
-    const targetLogLevel: LogLevel =
-      statusCode >= 200 && statusCode < 400 ? 'info' : statusCode >= 400 && statusCode < 500 ? 'warn' : 'error';
-    const durationMs = Number(process.hrtime.bigint() - startedAt) / 1e6;
-    const path = req.originalUrl.split('?')[0];
-    const requestMetaInformation = {
-      method: req.method,
-      ip: req.ip,
-      originalUrl: path,
-      url: `http://localhost:${config.port}${path}`,
-      responseCode: statusCode,
-      origin: req.headers.origin || req.headers['X-Served-By'] || 'unknown',
-      requestId,
-      durationMs,
-      userId: (req as {context?: RequestContext}).context?.user?.id,
-    };
-
-    const msg = `[${requestMetaInformation.ip}] ${req.method} ${path} ${statusCode}`;
-    switch (targetLogLevel) {
-      case 'error':
-        requestLogger.error(msg, requestMetaInformation);
-        break;
-      case 'warn':
-        requestLogger.warn(msg, requestMetaInformation);
-        break;
-      default:
-        requestLogger.info(msg, requestMetaInformation);
-    }
-  });
-
-  next();
+      const level = responseCode >= 500 ? 'error' : responseCode >= 400 ? 'warn' : 'info';
+      requestLogger[level](aborted ? 'Request aborted' : 'Request completed', {
+        method: req.method,
+        route,
+        responseCode,
+        requestId,
+        durationMs: performance.now() - start,
+      });
+    });
+    res.once('finish', () => finish(false));
+    res.once('close', () => finish(true));
+    next();
+  }, requestId);
 }

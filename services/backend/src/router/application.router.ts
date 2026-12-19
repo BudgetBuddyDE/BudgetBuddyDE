@@ -8,6 +8,7 @@ import {
   transactionAttachments,
   transactions,
 } from '@budgetbuddyde/db/backend';
+import {operation} from '@budgetbuddyde/logger/node';
 import {asc, eq} from 'drizzle-orm';
 import {Router} from 'express';
 import rateLimit from 'express-rate-limit';
@@ -84,7 +85,9 @@ applicationRouter.post('/import', importUpload.single('archive'), async (req, re
     return;
   }
   try {
-    const result = await importApplicationArchive(req.file.buffer, userId, mode as TApplicationImportMode);
+    const result = await operation('application.import.' + mode, async () =>
+      importApplicationArchive(req.file!.buffer, userId, mode as TApplicationImportMode),
+    );
     if (mode === 'commit' && result.summary.created > 0) {
       await invalidateUserCaches(userId, [
         '/api/category',
@@ -335,7 +338,7 @@ applicationRouter.get('/export', validateRequest({query: applicationExportQueryS
     ),
   });
 
-  const archive = await createZipArchive(files, new Date(exportedAt));
+  const archive = await operation('application.export', async () => createZipArchive(files, new Date(exportedAt)));
   res.status(HTTPStatusCode.OK);
   res.setHeader('Content-Type', 'application/zip');
   res.setHeader(

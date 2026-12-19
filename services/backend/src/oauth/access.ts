@@ -1,5 +1,6 @@
 import {timingSafeEqual} from 'node:crypto';
 import {McpCredential, mcpScopes} from '@budgetbuddyde/api';
+import {pseudonym, identify, operation} from '@budgetbuddyde/logger/node';
 import type {RequestHandler} from 'express';
 import {createLocalJWKSet, errors, jwtVerify} from 'jose';
 import {z} from 'zod';
@@ -82,11 +83,13 @@ export const exchange: RequestHandler = async (req, res) => {
     return;
   }
   try {
-    const principal = await authenticate(input.data);
+    const principal = await operation('auth.exchange', () => authenticate(input.data));
     if (!principal) {
       res.sendStatus(401);
       return;
     }
+    const userPseudonym = pseudonym(principal.userId);
+    identify(userPseudonym);
     const now = Math.floor(Date.now() / 1000);
     const {token} = await auth.api.signJWT({
       body: {
@@ -102,7 +105,7 @@ export const exchange: RequestHandler = async (req, res) => {
         },
       },
     });
-    res.json({accessToken: token, scopes: principal.scopes});
+    res.json({accessToken: token, userPseudonym, scopes: principal.scopes});
   } catch (error) {
     const failure = error as {statusCode?: number; body?: {code?: string}};
     if (failure.statusCode === 429 || failure.body?.code === 'RATE_LIMITED') res.sendStatus(429);
@@ -124,6 +127,7 @@ export const delegatedContext: RequestHandler = async (req, res, next) => {
     if (verified?.client === serviceId && source.success && (await active({...verified, source: source.data}))) {
       const user = await db.query.user.findFirst({where: (u, {eq}) => eq(u.id, verified.userId)});
       if (user) {
+        identify(pseudonym(user.id));
         req.context = {user, session: null, mcpScopes: verified.scopes};
         res.locals.context = req.context;
         next();

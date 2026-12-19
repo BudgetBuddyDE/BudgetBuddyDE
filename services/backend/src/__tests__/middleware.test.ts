@@ -58,11 +58,10 @@ it.each([
   expect(next).toHaveBeenCalledOnce();
   expect(res.setHeader).toHaveBeenCalledWith('X-Request-Id', 'request-1');
   expect(log[level]).toHaveBeenCalledWith(
-    expect.stringContaining(String(statusCode)),
+    'Request completed',
     expect.objectContaining({
-      userId: 'owner',
+      responseCode: statusCode,
       requestId: 'request-1',
-      origin: 'https://web.test',
       durationMs: expect.any(Number),
     }),
   );
@@ -73,8 +72,5 @@ it('generates a request ID and tolerates an unauthenticated request without orig
   logRequest(req, res, vi.fn());
   res.emit('finish');
   expect(res.setHeader).toHaveBeenCalledWith('X-Request-Id', expect.stringMatching(/^[a-f0-9-]{36}$/));
-  expect(log.info).toHaveBeenCalledWith(
-    expect.any(String),
-    expect.objectContaining({userId: undefined, origin: 'unknown'}),
-  );
+  expect(log.info).toHaveBeenCalledWith(expect.any(String), expect.not.objectContaining({userId: expect.anything()}));
 });

@@ -16,6 +16,10 @@ export const McpCredential = z.strictObject({
 });
 export const McpAccess = z.object({
   accessToken: z.string().min(1),
+  userPseudonym: z
+    .string()
+    .regex(/^usr_[a-f0-9]{64}$/)
+    .optional(),
   scopes: z.array(z.enum(mcpScopes)),
 });
 

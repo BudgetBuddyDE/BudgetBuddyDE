@@ -64,8 +64,8 @@ export async function invalidateUserCaches(userId: string, routePaths: readonly 
     await Promise.all(
       routes.map(async route => {
         const key = buildGenerationKey(route, userId);
-        const generation = await redis.incr(key);
-        cacheLogger.debug('Advanced cache generation for %s to %d', route.path, generation, {userId, key});
+        await redis.incr(key);
+        cacheLogger.debug('Advanced cache generation', {route: route.path});
       }),
     );
   } catch (err) {
@@ -104,6 +104,7 @@ export async function cacheResponse(req: Request, res: Response, next: NextFunct
     const cacheKey = buildCacheKey(route, userId, req.originalUrl, generation);
 
     const cached = await redis.get(cacheKey);
+    cacheLogger.debug('Cache lookup', {cache: cached === null ? 'miss' : 'hit', route: route.path});
     if (cached !== null) {
       res.setHeader('X-Cache', 'HIT');
       res.json(JSON.parse(cached));
@@ -117,7 +118,7 @@ export async function cacheResponse(req: Request, res: Response, next: NextFunct
       if (res.statusCode >= 200 && res.statusCode < 300) {
         redis.setex(cacheKey, route.ttl, JSON.stringify(body)).catch(err => {
           cacheLogger.error('Failed to store response in cache', new CacheError('Cache write failed', {cause: err}), {
-            cacheKey,
+            route: route.path,
           });
         });
       }

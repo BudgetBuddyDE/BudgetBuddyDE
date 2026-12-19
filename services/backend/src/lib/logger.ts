@@ -1,4 +1,4 @@
-import {createServiceLogger} from '@budgetbuddyde/logger/console';
+import {createServiceLogger} from '@budgetbuddyde/logger/node';
 import {config} from '../config';
 
 export const logger = createServiceLogger(

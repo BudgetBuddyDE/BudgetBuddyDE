@@ -174,10 +174,10 @@ describe('integrated Better Auth', () => {
     };
     await callbacks[kind](data);
     expect(mocks.mail[method]).toHaveBeenCalledWith(...expected);
-    expect(mocks.logger.info).toHaveBeenCalledWith(expect.stringContaining('sent to'), 'mail-id', 'old@example.com');
+    expect(mocks.logger.info).toHaveBeenCalledWith(expect.stringContaining('sent'));
     mocks.mail[method].mockResolvedValue([null, new Error('mail unavailable')]);
     await expect(callbacks[kind](data)).resolves.toBeUndefined();
-    expect(mocks.logger.error).toHaveBeenCalledWith(expect.any(String), 'old@example.com', expect.any(Error));
+    expect(mocks.logger.error).toHaveBeenCalledWith(expect.any(String), expect.any(Error));
   });
 
   it('logs deletion, verification outcomes and Better Auth messages', async () => {
@@ -188,8 +188,8 @@ describe('integrated Better Auth', () => {
     for (const level of ['debug', 'warn', 'error', 'info', 'other'])
       mocks.options.logger.log(level, 'message', {context: true});
     for (const level of ['debug', 'warn', 'error', 'info'] as const)
-      expect(mocks.logger[level]).toHaveBeenCalledWith('message', {context: true});
-    expect(mocks.logger.error).toHaveBeenCalledWith('Email verification failed for user: ada@example.com');
+      expect(mocks.logger[level]).toHaveBeenCalledWith('Better Auth diagnostic', undefined);
+    expect(mocks.logger.error).toHaveBeenCalledWith('Email verification failed');
   });
 
   it('maps supported log thresholds', async () => {

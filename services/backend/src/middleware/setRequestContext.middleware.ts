@@ -1,3 +1,4 @@
+import {identify, pseudonym, operation} from '@budgetbuddyde/logger/node';
 import type {NextFunction, Request, Response} from 'express';
 import {auth} from '../auth';
 import {logger as mainLogger} from '../lib/logger';
@@ -21,7 +22,9 @@ function buildAuthHeaders(req: Request): Headers {
 
 export async function setRequestContext(req: Request, res: Response, next: NextFunction) {
   if (req.context?.mcpScopes) return next();
-  const session = await auth.api.getSession({headers: buildAuthHeaders(req)}).catch((error: unknown) => {
+  const session = await operation('auth.session', async () =>
+    auth.api.getSession({headers: buildAuthHeaders(req)}),
+  ).catch((error: unknown) => {
     logger.error('Authentication failed', error instanceof Error ? error : new Error(String(error)));
     return undefined;
   });
@@ -33,7 +36,7 @@ export async function setRequestContext(req: Request, res: Response, next: NextF
       .buildAndSend(res);
   }
 
-  if (!session) {
+  if (!session?.user) {
     logger.warn('No session data found');
     return ApiResponse.builder().withStatus(HTTPStatusCode.UNAUTHORIZED).withMessage('Unauthorized').buildAndSend(res);
   }
@@ -42,7 +45,8 @@ export async function setRequestContext(req: Request, res: Response, next: NextF
     user: session.user,
     session: session.session,
   };
-  logger.debug('Request context set', {userId: context.user?.id});
+  identify(pseudonym(session.user.id));
+  logger.debug('Request context set');
 
   req.context = context;
   res.locals.context = context;

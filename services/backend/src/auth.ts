@@ -70,17 +70,11 @@ const options = {
   logger: {
     disabled: false,
     level: mapLogLevelForBetterAuth(config.log.level),
-    log: (level, message, ...args) => {
-      switch (level) {
-        case 'debug':
-          return authLogger.debug(message, ...args);
-        case 'warn':
-          return authLogger.warn(message, ...args);
-        case 'error':
-          return authLogger.error(message, ...args);
-        default:
-          return authLogger.info(message, ...args);
-      }
+    log: (level, _message, ...args) => {
+      // Better Auth diagnostics can contain unstructured callback URLs and identifiers.
+      const severity = level === 'debug' || level === 'warn' || level === 'error' ? level : 'info';
+      const failure = args.find(arg => arg instanceof Error);
+      authLogger[severity]('Better Auth diagnostic', failure);
     },
   },
   trustedOrigins: config.auth.trustedOrigins,
@@ -111,15 +105,15 @@ const options = {
     revokeSessionsOnPasswordReset: true,
     disableSignUp: config.auth.disableSignUp,
     async sendResetPassword({user: {id, email, name}, url}) {
-      authLogger.info(`Password reset requested for user: ${email}`, {userId: id});
+      authLogger.info('Password reset requested', {userId: id});
 
-      const [result, error] = await resendManager.sendPasswordReset(email, name, url);
+      const [, error] = await resendManager.sendPasswordReset(email, name, url);
       if (error) {
-        authLogger.error('Error while sending password reset email to %s', email, error);
+        authLogger.error('Error while sending password reset email', error);
         return;
       }
 
-      authLogger.info('Password reset email (%s) sent to %s', result.id, email);
+      authLogger.info('Password reset email sent');
     },
   },
   user: {
@@ -128,31 +122,31 @@ const options = {
       // Do not allow users to update their email without verification to prevent account takeover by changing the email to an email they control
       updateEmailWithoutVerification: false,
       async sendChangeEmailConfirmation({user: {id, email}, url, newEmail}, _request) {
-        authLogger.info(`Change email verification requested for user: ${email}`, {userId: id});
-        const [result, error] = await resendManager.sendChangeEmailRequest(email, newEmail, url);
+        authLogger.info('Change email verification requested', {userId: id});
+        const [, error] = await resendManager.sendChangeEmailRequest(email, newEmail, url);
         if (error) {
-          authLogger.error('Error while sending verification email to %s', email, error);
+          authLogger.error('Error while sending verification email', error);
           return;
         }
 
-        authLogger.info('Verification email (%s) sent to %s', result.id, email);
+        authLogger.info('Verification email sent');
       },
     },
     deleteUser: {
       enabled: true,
       async sendDeleteAccountVerification({user: {id, email}, url}) {
-        authLogger.info(`Delete account requested for user: ${email}`, {userId: id});
+        authLogger.info('Delete account requested', {userId: id});
 
-        const [result, error] = await resendManager.sendAccountDeletionVerification(email, url);
+        const [, error] = await resendManager.sendAccountDeletionVerification(email, url);
         if (error) {
-          authLogger.error('Error while sending account deletion verification email to %s', email, error);
+          authLogger.error('Error while sending account deletion verification email', error);
           return;
         }
 
-        authLogger.info('Account deletion verification email (%s) sent to %s', result.id, email);
+        authLogger.info('Account deletion verification email sent');
       },
-      async afterDelete(user) {
-        authLogger.info(`User deleted: ${user.email}`);
+      async afterDelete(_user) {
+        authLogger.info('User deleted');
         // TODO: Delete all user data from other services
       },
     },
@@ -163,19 +157,17 @@ const options = {
     sendOnSignIn: true,
     async afterEmailVerification(user, _request) {
       // TODO: Send mail after email verification
-      user.emailVerified
-        ? authLogger.info(`Email verified for user: ${user.email}`)
-        : authLogger.error(`Email verification failed for user: ${user.email}`);
+      user.emailVerified ? authLogger.info('Email verified') : authLogger.error('Email verification failed');
     },
     async sendVerificationEmail({user: {email}, url}, _request) {
-      authLogger.info(`Email verification requested for user: ${email}`);
-      const [result, error] = await resendManager.sendVerificationEmail(email, url);
+      authLogger.info('Email verification requested');
+      const [, error] = await resendManager.sendVerificationEmail(email, url);
       if (error) {
-        authLogger.error('Error while sending verification email to %s', email, error);
+        authLogger.error('Error while sending verification email', error);
         return;
       }
 
-      authLogger.info('Verification email (%s) sent to %s', result.id, email);
+      authLogger.info('Verification email sent');
     },
   },
   account: {
