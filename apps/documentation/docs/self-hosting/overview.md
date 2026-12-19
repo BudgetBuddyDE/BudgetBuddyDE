@@ -4,14 +4,15 @@ description: Components, ports, and storage of a BudgetBuddy instance.
 icon: Server
 ---
 
-A BudgetBuddy instance consists of a web app and a backend with integrated authentication and MCP.
+A BudgetBuddy instance consists of a web app and a backend with integrated authentication plus a standalone MCP server.
 
 ## Applications
 
-| Service | Default port | Purpose                                                                                                        |
-| ------- | ------------ | -------------------------------------------------------------------------------------------------------------- |
-| Web app | 3000         | Next.js frontend.                                                                                              |
-| Backend | 9000         | Better Auth at `/api/auth/*`, domain API, MCP at `/mcp`, imports/exports, attachments, and recurring payments. |
+| Service | Default port | Purpose                                                                                         |
+| ------- | ------------ | ----------------------------------------------------------------------------------------------- |
+| Web app | 3000         | Next.js frontend.                                                                               |
+| MCP     | 8070         | Streamable HTTP and protected resource discovery.                                               |
+| Backend | 9000         | Better Auth at `/api/auth/*`, domain API, imports/exports, attachments, and recurring payments. |
 
 ## Infrastructure
 
@@ -28,15 +29,14 @@ A BudgetBuddy instance consists of a web app and a backend with integrated authe
 Browser → Web app (3000) → Backend (9000)
                           ├─ /api/auth/*: Better Auth
                           ├─ /api/*: domain API
-                          ├─ /mcp: API-key-authenticated MCP tools
                           ├─ PostgreSQL: auth and domain data
                           ├─ Redis: sessions, cache, rate limits
                           └─ S3-compatible attachment storage
 
-LLM client → Backend (9000) /mcp → shared domain services
+LLM client → MCP (8070) /mcp → API SDK → Backend (9000)
 ```
 
-The web app uses one public backend URL for authentication and domain requests. The backend validates cookies and API keys using its local Better Auth instance. MCP validates the caller's API key locally and calls shared owner-scoped domain services without an HTTP request to REST.
+The web app uses one public backend URL for authentication and domain requests. The backend validates cookies and API keys using its local Better Auth instance. MCP exchanges user credentials at the backend and sends scoped SDK requests.
 
 ## The role of Redis
 
@@ -46,7 +46,7 @@ Both URLs may point to the same Redis server with separate database indices. Con
 
 ## Hosted vs. self-hosted
 
-When you self-host, you choose domains, email delivery, object storage, and registration policy. Existing installations should follow the [authentication cutover instructions](/self-hosting/updating#integrated-authentication-cutover) and [MCP cutover instructions](/self-hosting/updating#integrated-mcp-cutover).
+When you self-host, you choose domains, email delivery, object storage, and registration policy. Existing installations should follow the [authentication cutover instructions](/self-hosting/updating#integrated-authentication-cutover) and [MCP cutover instructions](/self-hosting/updating#standalone-mcp-cutover).
 
 ## Next step
 

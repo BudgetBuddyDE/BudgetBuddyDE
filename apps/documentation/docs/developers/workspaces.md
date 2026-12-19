@@ -24,15 +24,20 @@ Fumapress (Fumadocs) site served at [docs.budget-buddy.de](https://docs.budget-b
 
 ## Services
 
-### `services/backend` - domain API, authentication, and MCP
+### `services/backend` - domain API and authentication
 
-Express API under `/api/*`. Routers validate with Zod, enforce ownership, and answer with `ApiResponse` values. Also hosts Better Auth under `/api/auth/*`, authentication emails, OAuth, API keys, the daily recurring-payment job, and import/export endpoints. `src/auth.ts` configures Better Auth with the shared Drizzle PostgreSQL connection. MCP runs in this process at `/mcp` and shares internal domain services with REST, preserving the 28 tool contracts.
+Express API under `/api/*`. Routers validate with Zod, enforce ownership, and answer with `ApiResponse` values. Also hosts Better Auth under `/api/auth/*`, authentication emails, OAuth, API keys, the daily recurring-payment job, and import/export endpoints. `src/auth.ts` configures Better Auth with the shared Drizzle PostgreSQL connection.
 
 - `src/server.ts` - middleware order, route mounts, cron schedule.
 - `src/router/index.ts` - domain router exports; each `*.router.ts` is one domain.
 - `src/middleware` - request context, auth, cache, logging.
 - `src/lib` - S3 client, attachment handler, logger.
-- `src/mcp` - stateless Streamable HTTP transport, tools, and local API-key authentication.
+- `src/oauth` handles provider configuration, connections and scoped REST credentials.
+
+### `services/mcp` - standalone MCP server
+
+Stateless Streamable HTTP transport and SDK tools. See [API and MCP](/developers/api-and-mcp).
+
 - `src/lib/logger.ts` - structured console logging through the shared logger package.
 
 ## Packages

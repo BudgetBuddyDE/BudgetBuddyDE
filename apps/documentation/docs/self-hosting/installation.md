@@ -63,7 +63,7 @@ For development:
 pnpm run dev
 ```
 
-Turbo starts the web app and backend, including integrated authentication and MCP. The web app is available at [http://localhost:3000](http://localhost:3000).
+Turbo starts the web app and backend, alongside the standalone MCP service. Configure [MCP credentials](/self-hosting/configuration#mcp-endpoint) before starting Turbo. The web app is available at [http://localhost:3000](http://localhost:3000).
 
 For production, build everything first and then start the services. See [Production](/self-hosting/production).
 

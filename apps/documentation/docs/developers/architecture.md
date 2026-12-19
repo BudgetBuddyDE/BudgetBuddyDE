@@ -33,7 +33,7 @@ Supporting components:
 - **Integrated Better Auth** handles authentication under `/api/auth/*` and validates domain request sessions in-process. Auth endpoints run before JSON parsing and domain authentication/cache middleware.
 - **Redis** stores sessions (optional), cached responses, and rate-limit counters.
 - **S3-compatible storage** holds attachment files.
-- **Integrated MCP** exposes 28 tools at backend `/mcp`, authenticated locally with API keys. REST and MCP share internal domain services; there are no HTTP loopback calls.
+- **Standalone MCP** provides 28 tools using the API SDK. The backend exchanges API keys or OAuth tokens for short-lived REST access.
 
 ## Error convention: `TResult`
 

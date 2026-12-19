@@ -42,9 +42,10 @@ Copy the workspace environment templates, then set the required secrets and serv
 ```powershell
 Copy-Item apps/webapp/.env.example apps/webapp/.env.local
 Copy-Item services/backend/.env.example services/backend/.env
+Copy-Item services/mcp/.env.example services/mcp/.env
 ```
 
-The backend needs a secure `AUTH_SECRET` and a valid `RESEND_API_KEY`. The web app needs `NEXT_PUBLIC_BACKEND_SERVICE_HOST=http://localhost:9000`. See the [environment variable reference](https://docs.budget-buddy.de/self-hosting/configuration) for all required and optional values.
+Set the same random `MCP_SERVICE_SECRET` (e.g. `openssl rand -hex 32`) in both service files. The MCP endpoint is `http://localhost:8070/mcp`. The backend needs a secure `AUTH_SECRET` and a valid `RESEND_API_KEY`. The web app needs `NEXT_PUBLIC_BACKEND_SERVICE_HOST=http://localhost:9000`. See the [environment variable reference](https://docs.budget-buddy.de/self-hosting/configuration) for all required and optional values.
 
 Install the workspace dependencies and build internal packages:
 
@@ -96,7 +97,8 @@ The repository is a pnpm-workspace monorepo orchestrated by Turborepo:
 - `apps/webapp` : Next.js personal-finance application.
 - `apps/documentation` : Fumapress documentation site.
 - `apps/website` : static landing page.
-- `services/backend` : Express, Better Auth, REST API and MCP endpoint.
+- `services/backend` : Express, Better Auth, REST API and OAuth issuer.
+- `services/mcp` delivers Streamable HTTP tools through the API SDK on port 8070.
 - `packages/api`, `packages/db`, `packages/core`, `packages/logger`, `packages/charts` : shared API, data, runtime, logging and chart packages.
 - `examples/api-key-client` : runnable API-key integration example.
 

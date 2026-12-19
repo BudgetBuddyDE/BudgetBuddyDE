@@ -21,7 +21,7 @@ docker compose up -d
 pnpm run dev
 ```
 
-`pnpm run dev` runs every development task through Turbo. Use `pnpm run dev-services` if you only need the backend, including its authentication and MCP endpoints.
+`pnpm run dev` runs every development task through Turbo. Use `pnpm run dev-services` if you only need the backend and MCP service. Configure [both environment files](/self-hosting/configuration#mcp-endpoint) first.
 
 ## Root commands
 
