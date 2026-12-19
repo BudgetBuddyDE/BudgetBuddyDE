@@ -81,7 +81,7 @@ export async function invalidateUserCaches(userId: string, routePaths: readonly 
  * - Skips silently on errors so the request still reaches the route handler.
  */
 export async function cacheResponse(req: Request, res: Response, next: NextFunction): Promise<void> {
-  if (!isCacheAvailable() || req.method !== 'GET') {
+  if (req.context?.mcpScopes || !isCacheAvailable() || req.method !== 'GET') {
     next();
     return;
   }

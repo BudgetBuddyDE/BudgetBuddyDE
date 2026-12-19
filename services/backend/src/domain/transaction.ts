@@ -86,7 +86,11 @@ export const transactionAttachmentsQuerySchema = z
   .object({...paginationFields, ttl: SignedAttachmentUrlTTL.optional()})
   .superRefine(refinePagination);
 
-export async function listTransactions(userId: string, input: z.input<typeof transactionListSchema> = {}) {
+export async function listTransactions(
+  userId: string,
+  input: z.input<typeof transactionListSchema> = {},
+  includeAttachments = true,
+) {
   const parsedInput = transactionListSchema.parse(input);
 
   const query = parsedInput;
@@ -155,6 +159,14 @@ export async function listTransactions(userId: string, input: z.input<typeof tra
     }),
   ]);
 
+  if (!includeAttachments)
+    return ApiResponse.builder<typeof records>()
+      .withStatus(HTTPStatusCode.OK)
+      .withMessage("Fetched user's transactions successfully")
+      .withTotalCount(totalCount)
+      .withData(records)
+      .withFrom('db')
+      .build();
   const transactionIds = records.map(record => record.id);
   const attachmentCountByTransactionId = new Map<string, number>();
   const previewRowsByTransactionId = new Map<
@@ -276,7 +288,7 @@ export async function listTransactions(userId: string, input: z.input<typeof tra
     .build();
 }
 
-export async function getTransaction(userId: string, entityIdInput: string) {
+export async function getTransaction(userId: string, entityIdInput: string, includeAttachments = true) {
   TransactionSchemas.select.shape.id.parse(entityIdInput);
   const entityId = entityIdInput;
   const record = await db.query.transactions.findFirst({
@@ -297,6 +309,13 @@ export async function getTransaction(userId: string, entityIdInput: string) {
       .build();
   }
 
+  if (!includeAttachments)
+    return ApiResponse.builder<typeof record>()
+      .withStatus(HTTPStatusCode.OK)
+      .withMessage("Fetched user's transaction successfully")
+      .withData(record)
+      .withFrom('db')
+      .build();
   try {
     const {attachments: foundAttachments} = await getAttachmentService().findAttachmentsByTransactionId(
       userId,

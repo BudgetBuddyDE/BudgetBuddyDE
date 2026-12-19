@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   config: {
     runtime: 'development',
     service: 'backend',
+    mcp: {resource: 'http://localhost:8070/mcp', webOrigin: 'http://localhost:3000'},
     log: {level: 'info'},
     auth: {
       secret: 'test-secret',
@@ -45,7 +46,7 @@ vi.mock('better-auth', () => ({
 }));
 vi.mock('better-auth/adapters/drizzle', () => ({drizzleAdapter: vi.fn(() => 'adapter')}));
 vi.mock('@better-auth/api-key', () => ({apiKey: mocks.apiKey}));
-vi.mock('better-auth/plugins', () => ({openAPI: mocks.openAPI}));
+vi.mock('better-auth/plugins', () => ({openAPI: mocks.openAPI, jwt: () => ({id: 'jwt'})}));
 
 async function loadAuth() {
   vi.resetModules();
@@ -134,7 +135,8 @@ describe('integrated Better Auth', () => {
       crossSubDomainCookies: {domain: '.budget-buddy.de'},
     });
     expect(mocks.openAPI).not.toHaveBeenCalled();
-    expect(mocks.options.plugins).toHaveLength(1);
+    expect(mocks.options.plugins.map((p: {id: string}) => p.id)).toContain('api-key');
+    expect(mocks.options.session.storeSessionInDatabase).toBe(true);
   });
 
   it('awaits optional secondary storage writes and propagates failures', async () => {

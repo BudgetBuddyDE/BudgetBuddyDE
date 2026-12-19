@@ -135,7 +135,7 @@ it.each(['info', 'debug'])('configures Drizzle logging for %s level', async leve
   expect(options.schema.categories).toBeDefined();
   if (level === 'debug') {
     options.logger.logQuery('SELECT 1', ['a', 2]);
-    expect(log.debug).toHaveBeenCalledWith('Query "%s" with params %s executed', 'SELECT 1', 'a, 2');
+    expect(log.debug).toHaveBeenCalledWith('Query %s executed', 'SELECT 1');
   } else expect(options.logger).toBeUndefined();
 });
 

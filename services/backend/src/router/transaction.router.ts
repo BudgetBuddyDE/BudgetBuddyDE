@@ -136,7 +136,9 @@ transactionRouter.get(
       return;
     }
 
-    await executeDomain(res, () => listTransactions(userId, req.query));
+    await executeDomain(res, () =>
+      listTransactions(userId, req.query, req.context.mcpScopes?.includes('mcp:attachments')),
+    );
   },
 );
 
@@ -196,7 +198,9 @@ transactionRouter.get(
       return;
     }
 
-    await executeDomain(res, () => getTransaction(userId, req.params.id));
+    await executeDomain(res, () =>
+      getTransaction(userId, req.params.id, req.context.mcpScopes?.includes('mcp:attachments')),
+    );
   },
 );
 

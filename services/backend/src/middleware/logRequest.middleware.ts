@@ -17,11 +17,12 @@ export function logRequest(req: Request, res: Response, next: NextFunction): voi
     const targetLogLevel: LogLevel =
       statusCode >= 200 && statusCode < 400 ? 'info' : statusCode >= 400 && statusCode < 500 ? 'warn' : 'error';
     const durationMs = Number(process.hrtime.bigint() - startedAt) / 1e6;
+    const path = req.originalUrl.split('?')[0];
     const requestMetaInformation = {
       method: req.method,
       ip: req.ip,
-      originalUrl: req.originalUrl,
-      url: `http://localhost:${config.port}${req.originalUrl}`,
+      originalUrl: path,
+      url: `http://localhost:${config.port}${path}`,
       responseCode: statusCode,
       origin: req.headers.origin || req.headers['X-Served-By'] || 'unknown',
       requestId,
@@ -29,7 +30,7 @@ export function logRequest(req: Request, res: Response, next: NextFunction): voi
       userId: (req as {context?: RequestContext}).context?.user?.id,
     };
 
-    const msg = `[${requestMetaInformation.ip}] ${req.method} ${req.originalUrl} ${statusCode}`;
+    const msg = `[${requestMetaInformation.ip}] ${req.method} ${path} ${statusCode}`;
     switch (targetLogLevel) {
       case 'error':
         requestLogger.error(msg, requestMetaInformation);

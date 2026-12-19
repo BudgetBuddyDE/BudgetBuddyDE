@@ -20,6 +20,7 @@ function buildAuthHeaders(req: Request): Headers {
 }
 
 export async function setRequestContext(req: Request, res: Response, next: NextFunction) {
+  if (req.context?.mcpScopes) return next();
   const session = await auth.api.getSession({headers: buildAuthHeaders(req)}).catch((error: unknown) => {
     logger.error('Authentication failed', error instanceof Error ? error : new Error(String(error)));
     return undefined;

@@ -9,10 +9,13 @@ import {getAuthRedisClient} from './db/redis';
 import {logger} from './lib/logger';
 import {initializePreferences} from './lib/preferences';
 import {resendManager} from './lib/resend';
+import {defaultScope, oauthPlugins} from './oauth/provider';
 
 const authLogger = logger.child({module: 'auth'});
 
-const options: BetterAuthOptions = {
+const options = {
+  disabledPaths: ['/token', '/oauth2/update-consent', '/oauth2/delete-consent'],
+  hooks: {before: defaultScope},
   secret: config.auth.secret,
   baseURL: config.auth.baseUrl,
   basePath: '/api/auth',
@@ -20,6 +23,7 @@ const options: BetterAuthOptions = {
   database: drizzleAdapter(db, {
     provider: 'pg',
     schema: authSchema,
+    transaction: true,
   }),
   databaseHooks: {
     user: {
@@ -45,6 +49,18 @@ const options: BetterAuthOptions = {
           const client = getAuthRedisClient();
           return client.get(key);
         },
+        async getAndDelete(key) {
+          return getAuthRedisClient().getdel(key);
+        },
+        async increment(key, ttl) {
+          const value = await getAuthRedisClient().eval(
+            "local n = redis.call('INCR', KEYS[1]); if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end; return n",
+            1,
+            key,
+            ttl,
+          );
+          return Number(value);
+        },
         delete(key) {
           const client = getAuthRedisClient();
           return client.del(key).then(() => undefined);
@@ -69,6 +85,7 @@ const options: BetterAuthOptions = {
   },
   trustedOrigins: config.auth.trustedOrigins,
   session: {
+    storeSessionInDatabase: true,
     cookieCache: {
       enabled: true,
       maxAge: 30 * 60, // Cache duration in seconds
@@ -187,6 +204,7 @@ const options: BetterAuthOptions = {
     },
   },
   plugins: [
+    ...oauthPlugins(),
     apiKey({
       defaultPrefix: 'bb-',
       enableSessionForAPIKeys: true,
@@ -207,7 +225,7 @@ const options: BetterAuthOptions = {
     }),
     config.runtime === 'development' ? openAPI() : null,
   ].filter(p => p !== null),
-};
+} satisfies BetterAuthOptions;
 
 export const auth = betterAuth(options);
 
