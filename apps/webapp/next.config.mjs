@@ -7,6 +7,7 @@ const __dirname = path.dirname(__filename);
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  serverExternalPackages: ['@budgetbuddyde/logger'],
   images: {
     // Serve modern formats (AVIF first, then WebP) for significantly smaller thumbnails
     formats: ['image/avif', 'image/webp'],
