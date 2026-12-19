@@ -54,6 +54,36 @@ The example client's `BUDGETBUDDY_BACKEND_URL` remains supported, as documented 
 
 > `NEXT_PUBLIC_*` variables are inlined during the build. Set them before running `vp run build`, and rebuild after changing them.
 
+## Server logging and OpenTelemetry
+
+Backend, MCP and the Next.js server use Pino behind the shared logger. Production writes JSON to stdout. Development formats it for local reading. Set server `LOG_LEVEL` to `trace`, `debug`, `info` (default), `warn`, `error` or `silent`. Only `NEXT_PUBLIC_LOG_LEVEL` controls browser logging.
+
+| OTEL_LOGS_EXPORTER | OTEL_TRACES_EXPORTER | Collector receives                       |
+| ------------------ | -------------------- | ---------------------------------------- |
+| none               | none                 | Nothing (default)                        |
+| otlp               | none                 | Logs                                     |
+| none               | otlp                 | Traces                                   |
+| otlp               | otlp                 | Both, correlated by trace ID and span ID |
+
+Example for a local collector with an OTLP HTTP/protobuf receiver
+
+```dotenv
+OTEL_LOGS_EXPORTER=otlp
+OTEL_TRACES_EXPORTER=otlp
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+OTEL_METRICS_EXPORTER=none
+OTEL_TRACES_SAMPLER=parentbased_always_on
+```
+
+Set these per process and restart. Default service names are `budgetbuddy-backend`, `budgetbuddy-mcp` and `budgetbuddy-webapp`. Override with `OTEL_SERVICE_NAME`. Use a reachable collector hostname inside containers. The common endpoint adds `/v1/logs` and `/v1/traces`. Signal-specific `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` and `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` require complete URLs. Use HTTPS in production and inject `OTEL_EXPORTER_OTLP_HEADERS` from the secret store. Keep all values server-side. Only HTTP/protobuf is supported. No metrics are sent.
+
+Generate a random key with `openssl rand -hex 32`. Set the same `LOG_USER_PSEUDONYM_KEY` in the backend and web server only, separate from auth secrets and unique per environment. Missing keys or keys shorter than 32 characters disable account correlation. Rotate both together. This changes future pseudonyms. Protect access to these records. The MCP service receives the pseudonym from the internal exchange without receiving the key.
+
+Deploy the backend before MCP. Start with exports off, then enable each separately. Check an authenticated dashboard request and the MCP tool `list_transactions`. Search for the same `user_pseudonym` and inspect the exchange and API call in a single MCP trace. Check both JSON and OTLP for unexpected identifiers before enabling production export. Avoid ingesting stdout twice. Compare request latency, memory and collector volume under representative load. For lower volume use `OTEL_TRACES_SAMPLER=parentbased_traceidratio` with `OTEL_TRACES_SAMPLER_ARG=0.1` for a 10% root sampling target.
+
+An absent endpoint disables the affected export. Batches can be lost when the collector is unavailable, the queue fills or the process exits abruptly. For immediate rollback set `OTEL_SDK_DISABLED=true` and restart. Local logging stays active. Restore the previous builds if the issue affects the logger itself.
+
 ## Database migrations (`packages/db/.env`)
 
 | Variable       | Required | Default | Description                                                        |

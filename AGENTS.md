@@ -103,7 +103,7 @@ For local services, use `docker compose up -d` for PostgreSQL, Redis, and the Dr
 - Attachment storage cleanup is request-scoped with retries, not a durable outbox. Database cascades alone do not remove storage objects; preserve explicit storage cleanup and cache invalidation when changing deletion flows.
 - Documentation uses the `@budgetbuddyde/documentation` pnpm workspace and Fumapress/Fumadocs; content lives in `apps/documentation/docs`, with `press.config.tsx`, `source.config.ts`, and a static `dist/` build served by nginx in its Dockerfile. Follow the existing Waku override in the root/package manifests. Fumapress requires Node.js 24 or later.
 - Build the documentation Dockerfile with repository root as context so the root pnpm lockfile and workspace manifests are available.
-- The backend and webapp use the shared structured console logger. Do not add telemetry exporters without an explicit requirement.
+- Backend, MCP and server-side Next.js use Pino through the shared logger. Keep OTLP logs and traces independently opt-in. Never expose the pseudonym key, OTLP credentials, raw user identifiers or financial payloads in telemetry or browser bundles.
 
 ## Testing & QA
 
