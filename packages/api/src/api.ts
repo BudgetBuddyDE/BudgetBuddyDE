@@ -5,6 +5,7 @@ import {AuthDataExportService} from './services/authDataExport.service';
 import {BudgetService} from './services/budget.service';
 import {CategoryService} from './services/category.service';
 import {InsightsService} from './services/insights.service';
+import {McpService} from './services/mcp.service';
 import {PaymentMethodService} from './services/paymentMethod.service';
 import {PreferenceService} from './services/preference.service';
 import {RecurringPaymentService} from './services/recurringPayment.service';
@@ -14,6 +15,7 @@ export class Api {
   protected backendHost: string;
   public auth: {
     dataExport: AuthDataExportService;
+    mcp: McpService;
   };
   public backend: {
     application: ApplicationDataService;
@@ -30,6 +32,7 @@ export class Api {
   constructor(backendHost: string, logger: Logger = createNoopLogger()) {
     this.backendHost = backendHost;
     this.auth = {
+      mcp: new McpService(backendHost, '/api/mcp', logger.child({module: 'McpService'})),
       dataExport: new AuthDataExportService(backendHost, '/api/auth', logger.child({module: 'AuthDataExportService'})),
     };
     this.backend = {
