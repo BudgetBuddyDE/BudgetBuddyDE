@@ -14,7 +14,7 @@ export function registerAttachmentTools(server: McpServer, {api, request}: ToolC
       },
     },
     async ({id, ttl}, _extra) => {
-      return callTool(() => api.backend.attachment.getById(id, {ttl}, request));
+      return callTool('get_attachment', () => api.backend.attachment.getById(id, {ttl}, request));
     },
   );
 
@@ -29,7 +29,9 @@ export function registerAttachmentTools(server: McpServer, {api, request}: ToolC
       },
     },
     async ({transactionId, ...query}, _extra) => {
-      return callTool(() => api.backend.transaction.getTransactionAttachments(transactionId, query, request));
+      return callTool('list_transaction_attachments', () =>
+        api.backend.transaction.getTransactionAttachments(transactionId, query, request),
+      );
     },
   );
 }

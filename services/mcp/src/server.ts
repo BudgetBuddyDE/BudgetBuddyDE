@@ -1,4 +1,8 @@
+import './instrumentation';
+import {AsyncLocalStorage} from 'node:async_hooks';
 import {mcpScopes} from '@budgetbuddyde/api';
+import {stopTelemetry} from '@budgetbuddyde/logger/instrumentation';
+import {requestScope} from '@budgetbuddyde/logger/node';
 import cors from 'cors';
 import express from 'express';
 import {config, logger, getRedisClient, closeRedis} from './config';
@@ -24,6 +28,25 @@ export function createApp() {
       });
     },
   );
+  app.use('/mcp', (req, res, next) =>
+    requestScope(() => {
+      const start = performance.now();
+      let done = false;
+      const finish = AsyncLocalStorage.bind((aborted: boolean) => {
+        if (done) return;
+        done = true;
+        logger[aborted || res.statusCode >= 400 ? 'warn' : 'info'](aborted ? 'MCP aborted' : 'MCP completed', {
+          route: '/mcp',
+          method: req.method,
+          responseCode: aborted ? 499 : res.statusCode,
+          durationMs: performance.now() - start,
+        });
+      });
+      res.once('finish', () => finish(false));
+      res.once('close', () => finish(true));
+      next();
+    }),
+  );
   app.use(
     '/mcp',
     validateMcpOrigin,
@@ -41,6 +64,7 @@ if (require.main === module) {
     await closeMcpServers();
     server.closeAllConnections();
     closeRedis();
+    await stopTelemetry();
   };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);

@@ -1,5 +1,6 @@
 import {createMcpProtectedRequestHandler} from '@better-auth/mcp';
 import {Api, BackendError} from '@budgetbuddyde/api';
+import {identify} from '@budgetbuddyde/logger/node';
 import type {RequestHandler} from 'express';
 import {config} from './config';
 
@@ -48,6 +49,7 @@ export const authenticate: RequestHandler = async (req, res, next) => {
       AbortSignal.timeout(10000),
     );
     if (error) throw error;
+    identify(access.userPseudonym);
     res.locals.accessToken = access.accessToken;
     res.locals.scopes = access.scopes;
     next();

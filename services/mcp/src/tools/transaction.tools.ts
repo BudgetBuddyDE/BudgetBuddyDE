@@ -24,7 +24,7 @@ export function registerTransactionTools(server: McpServer, {api, request}: Tool
     async ({$dateFrom, $dateTo, ...rest}, _extra) => {
       const query = {...rest, $dateFrom, $dateTo};
 
-      return callTool(() => api.backend.transaction.getAll(query, request));
+      return callTool('list_transactions', () => api.backend.transaction.getAll(query, request));
     },
   );
 
@@ -37,7 +37,7 @@ export function registerTransactionTools(server: McpServer, {api, request}: Tool
       },
     },
     async ({id}, _extra) => {
-      return callTool(() => api.backend.transaction.getById(id, request));
+      return callTool('get_transaction', () => api.backend.transaction.getById(id, request));
     },
   );
 
@@ -48,7 +48,7 @@ export function registerTransactionTools(server: McpServer, {api, request}: Tool
       inputSchema: McpTransactionPayload,
     },
     async (payload, _extra) => {
-      return callTool(() => api.backend.transaction.create(payload, request));
+      return callTool('create_transaction', () => api.backend.transaction.create(payload, request));
     },
   );
 
@@ -61,7 +61,7 @@ export function registerTransactionTools(server: McpServer, {api, request}: Tool
       }),
     },
     async ({id, ...payload}, _extra) => {
-      return callTool(() => api.backend.transaction.updateById(id, payload, request));
+      return callTool('update_transaction', () => api.backend.transaction.updateById(id, payload, request));
     },
   );
 
@@ -74,7 +74,7 @@ export function registerTransactionTools(server: McpServer, {api, request}: Tool
       },
     },
     async ({id}, _extra) => {
-      return callTool(() => api.backend.transaction.deleteById(id, request));
+      return callTool('delete_transaction', () => api.backend.transaction.deleteById(id, request));
     },
   );
 }

@@ -15,7 +15,7 @@ export function registerRecurringPaymentTools(server: McpServer, {api, request}:
       },
     },
     async (params, _extra) => {
-      return callTool(() => api.backend.recurringPayment.getAll(params, request));
+      return callTool('list_recurring_payments', () => api.backend.recurringPayment.getAll(params, request));
     },
   );
 
@@ -28,7 +28,7 @@ export function registerRecurringPaymentTools(server: McpServer, {api, request}:
       },
     },
     async ({id}, _extra) => {
-      return callTool(() => api.backend.recurringPayment.getById(id, request));
+      return callTool('get_recurring_payment', () => api.backend.recurringPayment.getById(id, request));
     },
   );
 
@@ -45,7 +45,7 @@ export function registerRecurringPaymentTools(server: McpServer, {api, request}:
       },
     },
     async ({dateFrom, dateTo, includePaused, from, to}, _extra) => {
-      return callTool(() =>
+      return callTool('list_recurring_payment_occurrences', () =>
         api.backend.recurringPayment.getOccurrences(
           {$dateFrom: dateFrom, $dateTo: dateTo, $includePaused: includePaused, from, to},
           request,
@@ -61,7 +61,7 @@ export function registerRecurringPaymentTools(server: McpServer, {api, request}:
       inputSchema: CreateOrUpdateRecurringPaymentPayload,
     },
     async (payload, _extra) => {
-      return callTool(() => api.backend.recurringPayment.create(payload, request));
+      return callTool('create_recurring_payment', () => api.backend.recurringPayment.create(payload, request));
     },
   );
 
@@ -74,7 +74,7 @@ export function registerRecurringPaymentTools(server: McpServer, {api, request}:
       }),
     },
     async ({id, ...payload}, _extra) => {
-      return callTool(() => api.backend.recurringPayment.updateById(id, payload, request));
+      return callTool('update_recurring_payment', () => api.backend.recurringPayment.updateById(id, payload, request));
     },
   );
 
@@ -87,7 +87,7 @@ export function registerRecurringPaymentTools(server: McpServer, {api, request}:
       },
     },
     async ({id}, _extra) => {
-      return callTool(() => api.backend.recurringPayment.deleteById(id, request));
+      return callTool('delete_recurring_payment', () => api.backend.recurringPayment.deleteById(id, request));
     },
   );
 }

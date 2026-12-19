@@ -15,7 +15,7 @@ export function registerCategoryTools(server: McpServer, {api, request}: ToolCon
       },
     },
     async (params, _extra) => {
-      return callTool(() => api.backend.category.getAll(params, request));
+      return callTool('list_categories', () => api.backend.category.getAll(params, request));
     },
   );
 
@@ -28,7 +28,7 @@ export function registerCategoryTools(server: McpServer, {api, request}: ToolCon
       },
     },
     async ({id}, _extra) => {
-      return callTool(() => api.backend.category.getById(id, request));
+      return callTool('get_category', () => api.backend.category.getById(id, request));
     },
   );
 
@@ -39,7 +39,7 @@ export function registerCategoryTools(server: McpServer, {api, request}: ToolCon
       inputSchema: CreateOrUpdateCategoryPayload,
     },
     async (payload, _extra) => {
-      return callTool(() => api.backend.category.create(payload, request));
+      return callTool('create_category', () => api.backend.category.create(payload, request));
     },
   );
 
@@ -52,7 +52,7 @@ export function registerCategoryTools(server: McpServer, {api, request}: ToolCon
       }),
     },
     async ({id, ...payload}, _extra) => {
-      return callTool(() => api.backend.category.updateById(id, payload, request));
+      return callTool('update_category', () => api.backend.category.updateById(id, payload, request));
     },
   );
 
@@ -65,7 +65,7 @@ export function registerCategoryTools(server: McpServer, {api, request}: ToolCon
       },
     },
     async ({id}, _extra) => {
-      return callTool(() => api.backend.category.deleteById(id, request));
+      return callTool('delete_category', () => api.backend.category.deleteById(id, request));
     },
   );
 }

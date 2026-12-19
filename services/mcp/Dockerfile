@@ -46,6 +46,7 @@ COPY --from=build /app/packages/api/package.json ./packages/api/package.json
 COPY --from=build /app/packages/api/lib ./packages/api/lib
 COPY --from=build /app/packages/core/package.json ./packages/core/package.json
 COPY --from=build /app/packages/core/lib ./packages/core/lib
+COPY --from=production-dependencies /app/packages/logger/node_modules ./packages/logger/node_modules
 COPY --from=build /app/packages/logger/package.json ./packages/logger/package.json
 COPY --from=build /app/packages/logger/lib ./packages/logger/lib
 

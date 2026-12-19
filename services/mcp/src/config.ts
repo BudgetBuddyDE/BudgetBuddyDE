@@ -7,7 +7,7 @@ import {
   getTrustedOrigins,
 } from '@budgetbuddyde/core/config/BackendConfig';
 import {getLogLevel} from '@budgetbuddyde/logger';
-import {createServiceLogger} from '@budgetbuddyde/logger/console';
+import {createServiceLogger} from '@budgetbuddyde/logger/node';
 import 'dotenv/config';
 import {Redis} from 'ioredis';
 import {name, version} from '../package.json';

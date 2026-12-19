@@ -14,7 +14,7 @@ export function registerBudgetTools(server: McpServer, {api, request}: ToolConte
       },
     },
     async (params, _extra) => {
-      return callTool(() => api.backend.budget.getAll(params, request));
+      return callTool('list_budgets', () => api.backend.budget.getAll(params, request));
     },
   );
 
@@ -27,7 +27,7 @@ export function registerBudgetTools(server: McpServer, {api, request}: ToolConte
       },
     },
     async ({id}, _extra) => {
-      return callTool(() => api.backend.budget.getById(id, request));
+      return callTool('get_budget', () => api.backend.budget.getById(id, request));
     },
   );
 
@@ -38,7 +38,7 @@ export function registerBudgetTools(server: McpServer, {api, request}: ToolConte
       inputSchema: CreateOrUpdateBudgetPayload,
     },
     async (payload, _extra) => {
-      return callTool(() => api.backend.budget.create(payload, request));
+      return callTool('create_budget', () => api.backend.budget.create(payload, request));
     },
   );
 
@@ -51,7 +51,7 @@ export function registerBudgetTools(server: McpServer, {api, request}: ToolConte
       }),
     },
     async ({id, ...payload}, _extra) => {
-      return callTool(() => api.backend.budget.updateById(id, payload, request));
+      return callTool('update_budget', () => api.backend.budget.updateById(id, payload, request));
     },
   );
 
@@ -64,7 +64,7 @@ export function registerBudgetTools(server: McpServer, {api, request}: ToolConte
       },
     },
     async ({id}, _extra) => {
-      return callTool(() => api.backend.budget.deleteById(id, request));
+      return callTool('delete_budget', () => api.backend.budget.deleteById(id, request));
     },
   );
 }

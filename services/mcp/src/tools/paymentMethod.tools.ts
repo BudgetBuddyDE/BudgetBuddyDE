@@ -15,7 +15,7 @@ export function registerPaymentMethodTools(server: McpServer, {api, request}: To
       },
     },
     async (params, _extra) => {
-      return callTool(() => api.backend.paymentMethod.getAll(params, request));
+      return callTool('list_payment_methods', () => api.backend.paymentMethod.getAll(params, request));
     },
   );
 
@@ -28,7 +28,7 @@ export function registerPaymentMethodTools(server: McpServer, {api, request}: To
       },
     },
     async ({id}, _extra) => {
-      return callTool(() => api.backend.paymentMethod.getById(id, request));
+      return callTool('get_payment_method', () => api.backend.paymentMethod.getById(id, request));
     },
   );
 
@@ -39,7 +39,7 @@ export function registerPaymentMethodTools(server: McpServer, {api, request}: To
       inputSchema: CreateOrUpdatePaymentMethodPayload,
     },
     async (payload, _extra) => {
-      return callTool(() => api.backend.paymentMethod.create(payload, request));
+      return callTool('create_payment_method', () => api.backend.paymentMethod.create(payload, request));
     },
   );
 
@@ -52,7 +52,7 @@ export function registerPaymentMethodTools(server: McpServer, {api, request}: To
       }),
     },
     async ({id, ...payload}, _extra) => {
-      return callTool(() => api.backend.paymentMethod.updateById(id, payload, request));
+      return callTool('update_payment_method', () => api.backend.paymentMethod.updateById(id, payload, request));
     },
   );
 
@@ -65,7 +65,7 @@ export function registerPaymentMethodTools(server: McpServer, {api, request}: To
       },
     },
     async ({id}, _extra) => {
-      return callTool(() => api.backend.paymentMethod.deleteById(id, request));
+      return callTool('delete_payment_method', () => api.backend.paymentMethod.deleteById(id, request));
     },
   );
 }
