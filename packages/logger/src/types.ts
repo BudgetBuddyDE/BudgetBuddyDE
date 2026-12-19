@@ -24,6 +24,7 @@ export interface Logger {
 }
 
 export interface LoggerOptions {
+  safeTemplates?: boolean;
   /** Destinations that receive normalized events in declaration order. If omitted or empty, uses the global console. */
   sinks?: readonly LogSink[];
   context?: LogContext;
