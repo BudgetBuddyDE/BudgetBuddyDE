@@ -1,0 +1,109 @@
+import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
+import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import express, {Router, type ErrorRequestHandler, type RequestHandler} from 'express';
+import rateLimit from 'express-rate-limit';
+import RedisStore from 'rate-limit-redis';
+import {api, authenticate, authorizeTool} from './authentication';
+import {config, logger, getRedisClient} from './config';
+import {registerAllTools} from './tools';
+
+const activeServers = new Set<() => Promise<void>>();
+let stopping = false;
+
+export async function closeMcpServers(): Promise<void> {
+  stopping = true;
+  await Promise.allSettled([...activeServers].map(close => close()));
+  activeServers.clear();
+}
+
+export const validateMcpOrigin: RequestHandler = (req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin !== undefined && !config.trustedOrigins.includes(origin)) {
+    res.status(403).json({error: 'Forbidden origin'});
+    return;
+  }
+  next();
+};
+
+export function createMcpRouter(): Router {
+  stopping = false;
+  const router = Router();
+  router.use(validateMcpOrigin);
+  if (config.rateLimit.enabled) {
+    router.use(
+      rateLimit({
+        windowMs: config.rateLimit.windowMs,
+        limit: config.rateLimit.limit,
+        standardHeaders: 'draft-7',
+        legacyHeaders: false,
+        ...(config.redis.url
+          ? {
+              store: new RedisStore({
+                prefix: `rate-limit:${config.service}:mcp:`,
+                // Redis replies are checked by the rate-limit store.
+                sendCommand: (...args: string[]) => getRedisClient().call(...(args as [string, ...string[]])) as never,
+              }),
+            }
+          : {}),
+        passOnStoreError: false,
+        handler: (_req, res) => {
+          res.status(429).json({error: 'Too many requests. Please try again later.'});
+        },
+      }),
+    );
+  }
+  router.use(authenticate, express.json(), authorizeTool);
+  router.all('/', async (req, res) => {
+    if (stopping) {
+      res.status(503).json({error: 'Service unavailable'});
+      return;
+    }
+    const server = new McpServer({name: '@budgetbuddyde/mcp', version: config.version});
+    const transport = new StreamableHTTPServerTransport({sessionIdGenerator: undefined});
+    let closing: Promise<void> | undefined;
+    const close = () => (closing ??= server.close().finally(() => activeServers.delete(close)));
+    activeServers.add(close);
+    const onClose = () => {
+      void close().catch(() => logger.error('MCP cleanup failed'));
+    };
+    req.once('aborted', onClose);
+    res.once('close', onClose);
+    try {
+      registerAllTools(server, {
+        api,
+        request: {
+          credentials: 'omit',
+          cache: 'no-store',
+          redirect: 'error',
+          headers: {authorization: 'Bearer mcp_' + res.locals.accessToken, 'content-type': 'application/json'},
+          signal: AbortSignal.timeout(30000),
+        },
+      });
+      await server.connect(transport);
+      await transport.handleRequest(req, res, req.body);
+    } finally {
+      await close();
+      req.off('aborted', onClose);
+      res.off('close', onClose);
+    }
+  });
+  router.use((_req, res) => {
+    res.status(404).json({error: 'Not Found'});
+  });
+  const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
+    if (res.headersSent) {
+      res.end();
+      return;
+    }
+    if (error.type === 'entity.too.large') {
+      res.status(413).json({error: 'Request body too large'});
+    } else if (error.type === 'entity.parse.failed') {
+      res.status(400).json({jsonrpc: '2.0', error: {code: -32700, message: 'Parse error'}, id: null});
+    } else {
+      logger.error('MCP request failed');
+      res.status(500).json({error: 'Internal Server Error'});
+    }
+  };
+  router.use(handleError);
+  return router;
+}
