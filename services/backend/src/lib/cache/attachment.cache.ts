@@ -31,7 +31,7 @@ export class AttachmentCache {
       const result = options?.ttl
         ? await this.redisClient.set(key, value, 'EX', options.ttl)
         : await this.redisClient.set(key, value);
-      this.logger.debug(`Value set for '${key}'`);
+      this.logger.debug('Attachment cache updated');
       return result;
     } catch (error) {
       this.logger.error('SetCacheError', error instanceof Error ? error : new Error(String(error)));
@@ -44,7 +44,7 @@ export class AttachmentCache {
     try {
       key = this.getKey(key);
       const result = await this.redisClient.get(key);
-      this.logger.debug(result ? `Retrieved value for '${key}'` : `No value found for '${key}'`);
+      this.logger.debug('Attachment cache lookup',{cache:result?'hit':'miss'});
       return result as Result | null;
     } catch (error) {
       this.logger.error('GetCacheError', error instanceof Error ? error : new Error(String(error)));
@@ -57,7 +57,7 @@ export class AttachmentCache {
     try {
       key = this.getKey(key);
       const result = await this.redisClient.del(key);
-      this.logger.debug(`Deleted value for '${key}'`);
+      this.logger.debug('Attachment cache invalidated');
       return result;
     } catch (error) {
       this.logger.error('DeleteCacheError', error instanceof Error ? error : new Error(String(error)));

@@ -1,11 +1,9 @@
 import {Budget, CreateOrUpdateBudgetPayload} from '@budgetbuddyde/api/schemas';
-import * as responses from '@budgetbuddyde/api/schemas';
 import type {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {z} from 'zod';
-import {callTool} from './helpers';
-import * as domain from '../../domain/budget';
+import {callTool, type ToolContext} from './helpers';
 
-export function registerBudgetTools(server: McpServer, userId: string): void {
+export function registerBudgetTools(server: McpServer, {api, request}: ToolContext): void {
   server.registerTool(
     'list_budgets',
     {
@@ -16,7 +14,7 @@ export function registerBudgetTools(server: McpServer, userId: string): void {
       },
     },
     async (params, _extra) => {
-      return callTool(() => domain.list(userId, params), responses.GetAllBudgetsResponse);
+      return callTool('list_budgets', () => api.backend.budget.getAll(params, request));
     },
   );
 
@@ -29,7 +27,7 @@ export function registerBudgetTools(server: McpServer, userId: string): void {
       },
     },
     async ({id}, _extra) => {
-      return callTool(() => domain.get(userId, id), responses.GetBudgetResponse);
+      return callTool('get_budget', () => api.backend.budget.getById(id, request));
     },
   );
 
@@ -40,7 +38,7 @@ export function registerBudgetTools(server: McpServer, userId: string): void {
       inputSchema: CreateOrUpdateBudgetPayload,
     },
     async (payload, _extra) => {
-      return callTool(() => domain.create(userId, payload), responses.CreateBudgetResponse);
+      return callTool('create_budget', () => api.backend.budget.create(payload, request));
     },
   );
 
@@ -53,7 +51,7 @@ export function registerBudgetTools(server: McpServer, userId: string): void {
       }),
     },
     async ({id, ...payload}, _extra) => {
-      return callTool(() => domain.update(userId, id, payload), responses.UpdateBudgetResponse);
+      return callTool('update_budget', () => api.backend.budget.updateById(id, payload, request));
     },
   );
 
@@ -66,7 +64,7 @@ export function registerBudgetTools(server: McpServer, userId: string): void {
       },
     },
     async ({id}, _extra) => {
-      return callTool(() => domain.remove(userId, id), responses.DeleteBudgetResponse);
+      return callTool('delete_budget', () => api.backend.budget.deleteById(id, request));
     },
   );
 }

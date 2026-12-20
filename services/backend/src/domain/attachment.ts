@@ -1,6 +1,7 @@
 import type {TUserID} from '@budgetbuddyde/api';
 import {SignedAttachmentUrlTTL, type TAttachment, type TAttachmentWithUrl} from '@budgetbuddyde/api/attachment';
 import {AttachmentSchemas} from '@budgetbuddyde/db/backend';
+import {operation} from '@budgetbuddyde/logger/node';
 import z from 'zod';
 import {config} from '../config';
 import {logger} from '../lib';
@@ -30,7 +31,9 @@ export async function getAttachment(
       return ApiResponse.builder().withStatus(HTTPStatusCode.NOT_FOUND).withMessage('Attachment not found').build();
     }
 
-    const signedUrl = await getAttachmentService().generateSignedUrl(targetAttachment, {ttl: parsedInput.ttl});
+    const signedUrl = await operation('attachment.sign', async () =>
+      getAttachmentService().generateSignedUrl(targetAttachment, {ttl: parsedInput.ttl}),
+    );
 
     return ApiResponse.builder<TAttachmentWithUrl>()
       .withStatus(HTTPStatusCode.OK)

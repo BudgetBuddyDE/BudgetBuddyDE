@@ -17,6 +17,7 @@ COPY --chown=vp:vp packages/core/package.json packages/core/package.json
 COPY --chown=vp:vp packages/db/package.json packages/db/package.json
 COPY --chown=vp:vp packages/logger/package.json packages/logger/package.json
 COPY --chown=vp:vp services/backend/package.json services/backend/package.json
+COPY --chown=vp:vp services/mcp/package.json services/mcp/package.json
 
 FROM manifests AS build
 

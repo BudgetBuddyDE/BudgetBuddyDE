@@ -1,10 +1,10 @@
 ---
 title: API and MCP
-description: REST contracts and integrated backend MCP tools.
+description: REST contracts and standalone MCP tools.
 icon: Cable
 ---
 
-The backend exposes a REST API under `/api/*` and MCP tools under `/mcp`. Both call shared internal domain services; MCP does not call REST over HTTP. Domain routes are owner-scoped and validate input with Zod. Better Auth uses its own endpoint contracts under `/api/auth/*`.
+The MCP service calls the backend REST API through `@budgetbuddyde/api`. Domain routes validate inputs and enforce ownership. Better Auth handles `/api/auth/*`.
 
 ## REST endpoints
 
@@ -46,7 +46,7 @@ Domain routes answer with `ApiResponse`; `/api/me` keeps this contract. Better A
 ## Authentication
 
 - **Session cookie** - browsers send cookies with `credentials: 'include'`; the backend validates them using its local Better Auth instance.
-- **API key** - external clients send `x-api-key: bb-...`. The same key works against backend `/mcp`.
+- **API key** - external clients send `x-api-key: bb-...`. The same key works on the separate MCP host.
 
 ## Typed client
 
@@ -60,19 +60,33 @@ Domain routes answer with `ApiResponse`; `/api/me` keeps this contract. Better A
 
 See the runnable [`examples/api-key-client`](https://github.com/BudgetBuddyDE/BudgetBuddyDE/tree/main/examples/api-key-client) for API-key usage.
 
-## Integrated MCP
+## Standalone MCP
 
-`services/backend/src/mcp` exposes BudgetBuddy through the MCP SDK:
+`services/mcp` serves stateless Streamable HTTP at `http://localhost:8070/mcp`. Each request creates its own transport and server. All 28 tools use SDK methods for categories, payment methods, transactions, recurring payments, budgets and attachments.
 
-- **Endpoint:** `<backend URL>/mcp`, locally `http://localhost:9000/mcp`. Streamable HTTP handles POST; unsupported GET/DELETE requests receive the SDK's stateless transport response.
-- **Transport:** stateless Streamable HTTP; each request gets its own server and transport, with no session IDs. Server identity remains `@budgetbuddyde/mcp`; its version follows the backend release.
-- **Auth:** `x-api-key` or `Authorization: Bearer <API key>`, validated locally before processing, including initialization. `x-api-key` takes precedence. Cookies alone are rejected. Missing, invalid, expired, or disabled keys receive `401`; unexpected authentication errors receive a generic `503`.
-- **Tools:** all 28 existing names, input schemas, text responses, and `isError` contracts are preserved. They cover categories, payment methods, transactions, recurring payments, budgets, and attachments.
-- **Origins:** backend `TRUSTED_ORIGINS` applies to browser clients; untrusted Origins receive `403`. Clients without an Origin header remain allowed.
-- **Rate limit:** independent 120 requests per minute and IP in production, using backend cache Redis when configured or an in-memory fallback. The API-key limit also applies; the domain HTTP limiter does not.
-- **Health and lifecycle:** backend `/health` and logging cover MCP. Request completion, errors, client aborts, and backend shutdown close the corresponding transports and servers.
+Discovery starts at `/.well-known/oauth-protected-resource/mcp` on MCP. The issuer is the backend's `/api/auth` with metadata at `/.well-known/oauth-authorization-server/api/auth`. Use authorization code with S256 PKCE, the exact MCP URL as resource and either a public HTTPS client metadata document (CIMD) or a preconfigured client ID. Dynamic registration is disabled.
 
-Shared domain services receive the key owner explicitly and preserve REST validation, pagination, ownership, transactions, and error behavior. Successful MCP mutations invalidate the same owner-scoped response caches as REST mutations. MCP reads access the services directly rather than the REST response cache.
+After the backend has seeded the resource, operators can register a public client in PostgreSQL. Replace the ID, name, resource and exact redirect URI and narrow the scopes before running this example.
+
+```sql
+BEGIN;
+INSERT INTO budgetbuddy_auth.oauth_client
+  (id, client_id, name, redirect_uris, scopes, token_endpoint_auth_method,
+   grant_types, response_types, require_pkce, skip_consent, created_at, updated_at)
+VALUES
+  (gen_random_uuid(), 'example-client', 'Example', ARRAY['https://client.example.org/callback'],
+   ARRAY['mcp:tools','mcp:read','offline_access'], 'none',
+   ARRAY['authorization_code','refresh_token'], ARRAY['code'], true, false, now(), now());
+INSERT INTO budgetbuddy_auth.oauth_client_resource (id, client_id, resource_id)
+VALUES (gen_random_uuid(), 'example-client', 'https://mcp.budget-buddy.de/mcp');
+COMMIT;
+```
+
+- `mcp:tools` allows discovery and is required for every call. Add `mcp:read` for reads and `mcp:write` for mutations.
+- Deletes and replacing budget categories also require `mcp:destructive`. Attachments and signed links require both `mcp:read` and `mcp:attachments`.
+- `offline_access` permits refresh. Revoking a connection invalidates its grant, delegated requests and refresh tokens. Existing signed links expire on their own.
+
+MCP accepts OAuth bearer tokens or API keys (explicit `x-api-key` takes precedence over Bearer). Cookies alone are rejected. The service authenticates to `POST /api/mcp/exchange` with HTTP Basic and exchanges the credential once per request. A 30-second REST token identifies the owner and scopes. The backend checks the active OAuth grant on exchange and again for REST calls. Delegated reads bypass response caching. Writes retain domain invalidation. See [configuration](/self-hosting/configuration#mcp-endpoint).
 
 ## Next steps
 

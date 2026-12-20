@@ -6,6 +6,8 @@ import {vi} from 'vite-plus/test';
  * importing the real client never touches the network in unit tests.
  */
 export const authClient = {
+  $fetch: vi.fn(),
+  oauth2: {consent: vi.fn()},
   useSession: vi.fn(),
   getSession: vi.fn(),
   signIn: {email: vi.fn(), social: vi.fn()},

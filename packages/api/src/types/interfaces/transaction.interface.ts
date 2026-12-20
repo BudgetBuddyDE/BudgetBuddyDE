@@ -3,8 +3,8 @@ import type {TPaymentMethod} from '../paymentMethod.type';
 import type {IBaseGetAllQuery} from './query.interface';
 
 export interface IGetAllTransactionsQuery extends IBaseGetAllQuery {
-  $dateFrom?: Date;
-  $dateTo?: Date;
+  $dateFrom?: Date | string;
+  $dateTo?: Date | string;
   $categories?: TCategory['id'][];
   $excl_categories?: TCategory['id'][];
   $paymentMethods?: TPaymentMethod['id'][];

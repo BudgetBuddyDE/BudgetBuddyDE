@@ -1,13 +1,19 @@
+import {identify, pseudonym, requestScope} from '@budgetbuddyde/logger/node';
 import {headers} from 'next/headers';
 import {type NextRequest, NextResponse} from 'next/server';
 import {authClient} from '@/authClient';
+import {logger} from '@/logger';
 
 export async function GET(_request: NextRequest) {
-  const session = await authClient.getSession({
-    fetchOptions: {
-      headers: await headers(),
-    },
-  });
+  return requestScope(async () => {
+    const session = await authClient.getSession({
+      fetchOptions: {
+        headers: await headers(),
+      },
+    });
 
-  return NextResponse.json(session);
+    if (session.data?.user.id) identify(pseudonym(session.data.user.id));
+    logger.info('Session lookup completed');
+    return NextResponse.json(session);
+  });
 }

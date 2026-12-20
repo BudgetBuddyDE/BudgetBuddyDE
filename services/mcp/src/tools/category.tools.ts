@@ -1,11 +1,9 @@
 import {Category, CreateOrUpdateCategoryPayload} from '@budgetbuddyde/api/schemas';
-import * as responses from '@budgetbuddyde/api/schemas';
 import type {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {z} from 'zod';
-import {callTool} from './helpers';
-import * as domain from '../../domain/category';
+import {callTool, type ToolContext} from './helpers';
 
-export function registerCategoryTools(server: McpServer, userId: string): void {
+export function registerCategoryTools(server: McpServer, {api, request}: ToolContext): void {
   server.registerTool(
     'list_categories',
     {
@@ -17,7 +15,7 @@ export function registerCategoryTools(server: McpServer, userId: string): void {
       },
     },
     async (params, _extra) => {
-      return callTool(() => domain.list(userId, params), responses.GetAllCategoriesResponse);
+      return callTool('list_categories', () => api.backend.category.getAll(params, request));
     },
   );
 
@@ -30,7 +28,7 @@ export function registerCategoryTools(server: McpServer, userId: string): void {
       },
     },
     async ({id}, _extra) => {
-      return callTool(() => domain.get(userId, id), responses.GetCategoryResponse);
+      return callTool('get_category', () => api.backend.category.getById(id, request));
     },
   );
 
@@ -41,7 +39,7 @@ export function registerCategoryTools(server: McpServer, userId: string): void {
       inputSchema: CreateOrUpdateCategoryPayload,
     },
     async (payload, _extra) => {
-      return callTool(() => domain.create(userId, payload), responses.CreateCategoryResponse);
+      return callTool('create_category', () => api.backend.category.create(payload, request));
     },
   );
 
@@ -54,7 +52,7 @@ export function registerCategoryTools(server: McpServer, userId: string): void {
       }),
     },
     async ({id, ...payload}, _extra) => {
-      return callTool(() => domain.update(userId, id, payload), responses.UpdateCategoryResponse);
+      return callTool('update_category', () => api.backend.category.updateById(id, payload, request));
     },
   );
 
@@ -67,7 +65,7 @@ export function registerCategoryTools(server: McpServer, userId: string): void {
       },
     },
     async ({id}, _extra) => {
-      return callTool(() => domain.remove(userId, id), responses.DeleteCategoryResponse);
+      return callTool('delete_category', () => api.backend.category.deleteById(id, request));
     },
   );
 }

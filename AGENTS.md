@@ -12,7 +12,7 @@ BudgetBuddyDE is an open-source personal-finance manager for transactions, recur
 - `packages/db` contains Drizzle PostgreSQL tables, relations, enums, and views, with separate auth/domain schemas in the same database. Domain entities are owner-scoped through `ownerId`; join tables derive ownership from linked entities. Migration configuration and SQL live in `packages/db/drizzle.config.ts` and `packages/db/drizzle`.
 - `services/backend` provides Better Auth under `/api/auth/*` and the Express/Drizzle domain API: request context and authentication middleware run before `/api/*` routers, which validate with Zod, enforce ownership, and return standardized `ApiResponse` values.
 - Backend batch and relational writes use transactions and ownership checks; dedicated CRUD `/batch` operations are limited to 100 records (not application imports or merge arrays). Cache lookup/invalidation is part of the backend request pipeline. Shared domain mutations also invalidate caches; preserve the `sendDomainResponse` mechanism that avoids duplicate middleware invalidation.
-- The backend exposes API-key-authenticated MCP tools at `/mcp`, using shared internal domain services with the REST API rather than HTTP loopback calls. Preserve all existing tool names, schemas, and responses; verify the current set in `services/backend/src/mcp/tools/index.ts` instead of relying on a hard-coded tool count.
+- The standalone MCP service uses the API SDK. Preserve all existing tool names, schemas and responses in `services/mcp/src/tools`.
 - Frontend domain mutations refresh Redux entity state; component-only dialog/batch state stays local. Better Auth uses the existing `authClient.ts`, its own `{data, error}` results, and local API-key table state rather than domain Redux slices. Use `Promise.all` for independent lookups and Snackbar retry flows for surfaced request failures.
 - Application data export/import uses `backend.application`: exports are uncached ZIP downloads with CSV/JSON resources; imports upload multipart archives in `preview` or `commit` mode and return per-resource results. Auth data and attachments are not imported. Refresh affected entity slices after import commits.
 - The global Command Palette and intent-based navigation share entity actions. Consume intents once and remove only intent query parameters, including on failure; preserve unrelated filters.
@@ -30,7 +30,7 @@ BudgetBuddyDE is an open-source personal-finance manager for transactions, recur
 - `services/backend/src/jobs`: scheduled recurring-payment processing.
 - `services/backend/src/router`: authenticated, owner-scoped domain routers; authentication endpoints use the integrated Better Auth handler.
 - `services/backend/src/middleware`: local Better Auth request context, cache, and related middleware.
-- `services/backend/src/mcp`: stateless Streamable HTTP transport, tools, and local API-key authentication.
+- `services/mcp/src` contains stateless Streamable HTTP transport and SDK tools. `services/backend/src/oauth` handles provider configuration, exchange and delegation.
 - `examples/api-key-client`: runnable API-key client example.
 - `apps/documentation`: project and development documentation.
 
@@ -103,7 +103,7 @@ For local services, use `docker compose up -d` for PostgreSQL, Redis, and the Dr
 - Attachment storage cleanup is request-scoped with retries, not a durable outbox. Database cascades alone do not remove storage objects; preserve explicit storage cleanup and cache invalidation when changing deletion flows.
 - Documentation uses the `@budgetbuddyde/documentation` pnpm workspace and Fumapress/Fumadocs; content lives in `apps/documentation/docs`, with `press.config.tsx`, `source.config.ts`, and a static `dist/` build served by nginx in its Dockerfile. Follow the existing Waku override in the root/package manifests. Fumapress requires Node.js 24 or later.
 - Build the documentation Dockerfile with repository root as context so the root pnpm lockfile and workspace manifests are available.
-- The backend and webapp use the shared structured console logger. Do not add telemetry exporters without an explicit requirement.
+- Backend, MCP and server-side Next.js use Pino through the shared logger. Keep OTLP logs and traces independently opt-in. Never expose the pseudonym key, OTLP credentials, raw user identifiers or financial payloads in telemetry or browser bundles.
 
 ## Testing & QA
 
@@ -125,11 +125,9 @@ For local services, use `docker compose up -d` for PostgreSQL, Redis, and the Dr
 - Register `/api/auth/export` before Better Auth, and mount authentication before JSON parsing, domain session checks, and response caching. `/api/me` retains its domain `ApiResponse` contract.
 - Auth endpoints must retain the raw request stream and bypass domain response caching. Keep the existing Better Auth integration and API-key plugin rather than introducing a separate auth service.
 
-## Integrated MCP
+## Standalone MCP
 
-- MCP runs at `<backend URL>/mcp`, with one server and transport per request and no session IDs. Preserve all registered tool names, schemas, and responses.
-- REST and MCP share owner-scoped domain services and mutation cache invalidation. Pass the authenticated user explicitly; MCP must not call the REST API over HTTP.
-- Authenticate each request locally using `x-api-key` or a Bearer API key; `x-api-key` takes precedence. Cookies alone do not authenticate MCP.
-- Reject untrusted request origins with `403`; clients without an Origin header remain allowed. Use backend `TRUSTED_ORIGINS` for browser clients.
-- In production, MCP has an independent 120 requests/minute/IP limit: it uses cache Redis when configured, otherwise an in-memory store. Configured Redis failures fail closed rather than switching to memory. Better Auth API-key quotas may also apply; domain HTTP limits do not apply to MCP.
-- Close request transports after completion or client abort, and active MCP instances before shared resources during backend shutdown.
+- Use one server and transport per request at MCP_PUBLIC_URL. Close transports on abort and completion and drain active servers on shutdown.
+- Authenticate each request using OAuth or an API key. x-api-key takes precedence over Bearer. Cookies alone never grant MCP access.
+- Exchange credentials once via the SDK. Keep secrets server-side. Check grants on exchange and every delegated REST call. Preserve attachment scope checks and cache isolation.
+- Allow requests without Origin and reject untrusted browser origins. Preserve the independent production limit of 120 requests/minute/IP using Redis when configured and memory otherwise. Redis errors fail closed.

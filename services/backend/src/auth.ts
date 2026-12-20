@@ -9,10 +9,13 @@ import {getAuthRedisClient} from './db/redis';
 import {logger} from './lib/logger';
 import {initializePreferences} from './lib/preferences';
 import {resendManager} from './lib/resend';
+import {defaultScope, oauthPlugins} from './oauth/provider';
 
 const authLogger = logger.child({module: 'auth'});
 
-const options: BetterAuthOptions = {
+const options = {
+  disabledPaths: ['/token', '/oauth2/update-consent', '/oauth2/delete-consent'],
+  hooks: {before: defaultScope},
   secret: config.auth.secret,
   baseURL: config.auth.baseUrl,
   basePath: '/api/auth',
@@ -20,6 +23,7 @@ const options: BetterAuthOptions = {
   database: drizzleAdapter(db, {
     provider: 'pg',
     schema: authSchema,
+    transaction: true,
   }),
   databaseHooks: {
     user: {
@@ -45,6 +49,18 @@ const options: BetterAuthOptions = {
           const client = getAuthRedisClient();
           return client.get(key);
         },
+        async getAndDelete(key) {
+          return getAuthRedisClient().getdel(key);
+        },
+        async increment(key, ttl) {
+          const value = await getAuthRedisClient().eval(
+            "local n = redis.call('INCR', KEYS[1]); if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end; return n",
+            1,
+            key,
+            ttl,
+          );
+          return Number(value);
+        },
         delete(key) {
           const client = getAuthRedisClient();
           return client.del(key).then(() => undefined);
@@ -54,21 +70,16 @@ const options: BetterAuthOptions = {
   logger: {
     disabled: false,
     level: mapLogLevelForBetterAuth(config.log.level),
-    log: (level, message, ...args) => {
-      switch (level) {
-        case 'debug':
-          return authLogger.debug(message, ...args);
-        case 'warn':
-          return authLogger.warn(message, ...args);
-        case 'error':
-          return authLogger.error(message, ...args);
-        default:
-          return authLogger.info(message, ...args);
-      }
+    log: (level, _message, ...args) => {
+      // Better Auth diagnostics can contain unstructured callback URLs and identifiers.
+      const severity = level === 'debug' || level === 'warn' || level === 'error' ? level : 'info';
+      const failure = args.find(arg => arg instanceof Error);
+      authLogger[severity]('Better Auth diagnostic', failure);
     },
   },
   trustedOrigins: config.auth.trustedOrigins,
   session: {
+    storeSessionInDatabase: true,
     cookieCache: {
       enabled: true,
       maxAge: 30 * 60, // Cache duration in seconds
@@ -94,15 +105,15 @@ const options: BetterAuthOptions = {
     revokeSessionsOnPasswordReset: true,
     disableSignUp: config.auth.disableSignUp,
     async sendResetPassword({user: {id, email, name}, url}) {
-      authLogger.info(`Password reset requested for user: ${email}`, {userId: id});
+      authLogger.info('Password reset requested', {userId: id});
 
-      const [result, error] = await resendManager.sendPasswordReset(email, name, url);
+      const [, error] = await resendManager.sendPasswordReset(email, name, url);
       if (error) {
-        authLogger.error('Error while sending password reset email to %s', email, error);
+        authLogger.error('Error while sending password reset email', error);
         return;
       }
 
-      authLogger.info('Password reset email (%s) sent to %s', result.id, email);
+      authLogger.info('Password reset email sent');
     },
   },
   user: {
@@ -111,31 +122,31 @@ const options: BetterAuthOptions = {
       // Do not allow users to update their email without verification to prevent account takeover by changing the email to an email they control
       updateEmailWithoutVerification: false,
       async sendChangeEmailConfirmation({user: {id, email}, url, newEmail}, _request) {
-        authLogger.info(`Change email verification requested for user: ${email}`, {userId: id});
-        const [result, error] = await resendManager.sendChangeEmailRequest(email, newEmail, url);
+        authLogger.info('Change email verification requested', {userId: id});
+        const [, error] = await resendManager.sendChangeEmailRequest(email, newEmail, url);
         if (error) {
-          authLogger.error('Error while sending verification email to %s', email, error);
+          authLogger.error('Error while sending verification email', error);
           return;
         }
 
-        authLogger.info('Verification email (%s) sent to %s', result.id, email);
+        authLogger.info('Verification email sent');
       },
     },
     deleteUser: {
       enabled: true,
       async sendDeleteAccountVerification({user: {id, email}, url}) {
-        authLogger.info(`Delete account requested for user: ${email}`, {userId: id});
+        authLogger.info('Delete account requested', {userId: id});
 
-        const [result, error] = await resendManager.sendAccountDeletionVerification(email, url);
+        const [, error] = await resendManager.sendAccountDeletionVerification(email, url);
         if (error) {
-          authLogger.error('Error while sending account deletion verification email to %s', email, error);
+          authLogger.error('Error while sending account deletion verification email', error);
           return;
         }
 
-        authLogger.info('Account deletion verification email (%s) sent to %s', result.id, email);
+        authLogger.info('Account deletion verification email sent');
       },
-      async afterDelete(user) {
-        authLogger.info(`User deleted: ${user.email}`);
+      async afterDelete(_user) {
+        authLogger.info('User deleted');
         // TODO: Delete all user data from other services
       },
     },
@@ -146,19 +157,17 @@ const options: BetterAuthOptions = {
     sendOnSignIn: true,
     async afterEmailVerification(user, _request) {
       // TODO: Send mail after email verification
-      user.emailVerified
-        ? authLogger.info(`Email verified for user: ${user.email}`)
-        : authLogger.error(`Email verification failed for user: ${user.email}`);
+      user.emailVerified ? authLogger.info('Email verified') : authLogger.error('Email verification failed');
     },
     async sendVerificationEmail({user: {email}, url}, _request) {
-      authLogger.info(`Email verification requested for user: ${email}`);
-      const [result, error] = await resendManager.sendVerificationEmail(email, url);
+      authLogger.info('Email verification requested');
+      const [, error] = await resendManager.sendVerificationEmail(email, url);
       if (error) {
-        authLogger.error('Error while sending verification email to %s', email, error);
+        authLogger.error('Error while sending verification email', error);
         return;
       }
 
-      authLogger.info('Verification email (%s) sent to %s', result.id, email);
+      authLogger.info('Verification email sent');
     },
   },
   account: {
@@ -187,6 +196,7 @@ const options: BetterAuthOptions = {
     },
   },
   plugins: [
+    ...oauthPlugins(),
     apiKey({
       defaultPrefix: 'bb-',
       enableSessionForAPIKeys: true,
@@ -207,7 +217,7 @@ const options: BetterAuthOptions = {
     }),
     config.runtime === 'development' ? openAPI() : null,
   ].filter(p => p !== null),
-};
+} satisfies BetterAuthOptions;
 
 export const auth = betterAuth(options);
 

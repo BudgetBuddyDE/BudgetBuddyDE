@@ -21,6 +21,24 @@ describe('Api', () => {
     );
   });
 
+  it('exchanges a credential with server authentication and no cookie or cache', async () => {
+    const result = {accessToken: 'delegated', scopes: ['mcp:tools']};
+    const send = vi.fn().mockResolvedValue(Response.json(result));
+    vi.stubGlobal('fetch', send);
+    const input = {kind: 'api-key' as const, credential: 'test'};
+    expect(await new Api('https://backend.example').auth.mcp.exchange(input, 'secret')).toEqual([result, null]);
+    expect(send).toHaveBeenCalledWith(
+      'https://backend.example/api/mcp/exchange',
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'omit',
+        cache: 'no-store',
+        redirect: 'error',
+        body: JSON.stringify(input),
+      }),
+    );
+    expect(send.mock.calls[0][1].headers.get('authorization')).toBe('Basic ' + btoa('budgetbuddy-mcp:secret'));
+  });
   it('injects child loggers into every API service', () => {
     const logger: Logger = {
       trace: vi.fn(),
@@ -34,7 +52,8 @@ describe('Api', () => {
 
     new Api('https://backend.example', logger);
 
-    expect(child).toHaveBeenCalledTimes(10);
+    expect(child).toHaveBeenCalledTimes(11);
+    expect(child).toHaveBeenCalledWith({module: 'McpService'});
     expect(child).toHaveBeenCalledWith({module: 'AuthDataExportService'});
     expect(child).toHaveBeenCalledWith({module: 'ApplicationDataService'});
     expect(child).toHaveBeenCalledWith({module: 'AttachmentService'});

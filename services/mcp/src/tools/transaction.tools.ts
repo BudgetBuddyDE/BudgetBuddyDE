@@ -1,16 +1,14 @@
 import {Transaction, CreateOrUpdateTransactionPayload} from '@budgetbuddyde/api/schemas';
-import * as responses from '@budgetbuddyde/api/schemas';
 import type {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {z} from 'zod';
-import {callTool} from './helpers';
-import * as domain from '../../domain/transaction';
+import {callTool, type ToolContext} from './helpers';
 
 // MCP input schemas must be representable as JSON Schema; Date instances are not.
 const McpTransactionPayload = CreateOrUpdateTransactionPayload.omit({processedAt: true}).extend({
   processedAt: z.iso.datetime().describe('Transaction date as an ISO 8601 string'),
 });
 
-export function registerTransactionTools(server: McpServer, userId: string): void {
+export function registerTransactionTools(server: McpServer, {api, request}: ToolContext): void {
   server.registerTool(
     'list_transactions',
     {
@@ -24,13 +22,9 @@ export function registerTransactionTools(server: McpServer, userId: string): voi
       },
     },
     async ({$dateFrom, $dateTo, ...rest}, _extra) => {
-      const query = {
-        ...rest,
-        $dateFrom: $dateFrom ? new Date($dateFrom) : undefined,
-        $dateTo: $dateTo ? new Date($dateTo) : undefined,
-      };
+      const query = {...rest, $dateFrom, $dateTo};
 
-      return callTool(() => domain.listTransactions(userId, query), responses.GetAllTransactionsResponse);
+      return callTool('list_transactions', () => api.backend.transaction.getAll(query, request));
     },
   );
 
@@ -43,7 +37,7 @@ export function registerTransactionTools(server: McpServer, userId: string): voi
       },
     },
     async ({id}, _extra) => {
-      return callTool(() => domain.getTransaction(userId, id), responses.GetTransactionResponse);
+      return callTool('get_transaction', () => api.backend.transaction.getById(id, request));
     },
   );
 
@@ -54,7 +48,7 @@ export function registerTransactionTools(server: McpServer, userId: string): voi
       inputSchema: McpTransactionPayload,
     },
     async (payload, _extra) => {
-      return callTool(() => domain.createTransaction(userId, payload), responses.CreateTransactionResponse);
+      return callTool('create_transaction', () => api.backend.transaction.create(payload, request));
     },
   );
 
@@ -67,7 +61,7 @@ export function registerTransactionTools(server: McpServer, userId: string): voi
       }),
     },
     async ({id, ...payload}, _extra) => {
-      return callTool(() => domain.updateTransaction(userId, id, payload), responses.UpdateTransactionResponse);
+      return callTool('update_transaction', () => api.backend.transaction.updateById(id, payload, request));
     },
   );
 
@@ -80,7 +74,7 @@ export function registerTransactionTools(server: McpServer, userId: string): voi
       },
     },
     async ({id}, _extra) => {
-      return callTool(() => domain.removeTransaction(userId, id), responses.DeleteTransactionResponse);
+      return callTool('delete_transaction', () => api.backend.transaction.deleteById(id, request));
     },
   );
 }

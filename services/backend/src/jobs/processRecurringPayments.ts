@@ -1,5 +1,6 @@
 import {isOccurrenceDate} from '@budgetbuddyde/api/recurringPayment';
 import {recurringPayments} from '@budgetbuddyde/db/backend';
+import {operation, requestScope, identify, pseudonym} from '@budgetbuddyde/logger/node';
 import {format} from 'date-fns';
 import {toZonedTime} from 'date-fns-tz';
 import {and, eq, lte} from 'drizzle-orm';
@@ -14,6 +15,9 @@ const RECURRING_PAYMENT_BATCH_SIZE = 10;
  * Processes all due recurring payments and creates corresponding transactions.
  */
 export async function processRecurringPayments() {
+  return requestScope(() => operation('recurring.process', processDue, true));
+}
+async function processDue() {
   const today = toZonedTime(new Date(), config.jobs.recurringPayments.timezone);
   const scheduledFor = format(today, 'yyyy-MM-dd');
   let processedCount = 0;
@@ -30,7 +34,7 @@ export async function processRecurringPayments() {
     });
     const duePayments = candidatePayments.filter(payment => isOccurrenceDate(payment, scheduledFor));
 
-    logger.info(`Found ${duePayments.length} recurring payments scheduled for ${scheduledFor}.`, {scheduledFor});
+    logger.info('Recurring payments due', {dueCount: duePayments.length});
 
     if (duePayments.length === 0) {
       logger.info('No recurring payments to process. Exiting job.');
@@ -40,7 +44,14 @@ export async function processRecurringPayments() {
     for (let start = 0; start < duePayments.length; start += RECURRING_PAYMENT_BATCH_SIZE) {
       const batch = duePayments.slice(start, start + RECURRING_PAYMENT_BATCH_SIZE);
       const results = await Promise.allSettled(
-        batch.map(payment => executeScheduledRecurringPayment(payment, scheduledFor, today)),
+        batch.map(payment =>
+          requestScope(() => {
+            return operation('recurring.execute', async () => {
+              identify(pseudonym(payment.ownerId));
+              return executeScheduledRecurringPayment(payment, scheduledFor, today);
+            });
+          }),
+        ),
       );
       const affectedUserIds = new Set<string>();
 
@@ -74,15 +85,12 @@ export async function processRecurringPayments() {
       );
     }
 
-    logger.info(
-      `Processed ${processedCount} recurring payments scheduled for ${scheduledFor}; ${skippedCount} skipped; ${failedCount} failed.`,
-      {
-        scheduledFor,
-        processedCount,
-        skippedCount,
-        failedCount,
-      },
-    );
+    logger.info('Recurring payments completed', {
+      scheduledFor,
+      processedCount,
+      skippedCount,
+      failedCount,
+    });
   } catch (err) {
     const error = err instanceof Error ? err : new Error(String(err));
     logger.error('Error processing recurring payments:', error);

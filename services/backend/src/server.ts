@@ -1,4 +1,6 @@
+import './instrumentation';
 import type {Server} from 'node:http';
+import {stopTelemetry} from '@budgetbuddyde/logger/instrumentation';
 import {toNodeHandler} from 'better-auth/node';
 import cors from 'cors';
 import express, {type Express, type Request, type Response} from 'express';
@@ -14,9 +16,11 @@ import {closeRedis, getAuthRedisClient, getRedisClient} from './db/redis';
 import {processRecurringPayments} from './jobs/processRecurringPayments';
 import {logger} from './lib/logger';
 import {destroyS3Client} from './lib/s3';
-import {closeMcpServers, createMcpRouter, validateMcpOrigin} from './mcp/router';
 import {cacheResponse, handleError, invalidateCache, logRequest, servedBy, setRequestContext} from './middleware';
 import {ApiResponse, HTTPStatusCode} from './models';
+import {enforceDelegation, mountMcpAccess} from './oauth/access';
+import {connections} from './oauth/connections';
+import {beginAuthorization} from './oauth/provider';
 import {
   ApplicationRouter,
   AttachmentRouter,
@@ -76,7 +80,6 @@ export function createApp(): Express {
   const app = express();
 
   app.set('trust proxy', config.trustProxy);
-  app.use('/mcp', validateMcpOrigin);
   app.use(cors(config.cors));
   // Public auth routes must keep the raw request stream and bypass domain authentication/cache.
   app.use(logRequest);
@@ -113,12 +116,27 @@ export function createApp(): Express {
     );
   }
   app.get('/api/auth/export', authExportHandler);
-  app.all('/api/auth/{*splat}', toNodeHandler(auth));
-  app.use('/mcp', createMcpRouter());
+  app.use('/api/auth/mcp', connections());
+  app.use('/api/auth', beginAuthorization);
+  const authHandler = toNodeHandler(auth);
+  app.all('/api/auth/{*splat}', authHandler);
+  app.get('/.well-known/oauth-authorization-server/api/auth', authHandler);
+  const authLimit = config.auth.rateLimit;
+  mountMcpAccess(
+    app,
+    authLimit.enabled
+      ? {
+          exchange: authRedisStore(authLimit.keyPrefix + 'mcp-exchange:'),
+          delegation: authRedisStore(authLimit.keyPrefix + 'mcp-delegation:'),
+        }
+      : undefined,
+  );
   if (config.rateLimit.enabled) {
     app.use(
       rateLimit({
         ...config.rateLimit.options,
+        keyGenerator: req =>
+          req.context?.mcpScopes ? 'mcp:' + req.context.user?.id : ipKeyGenerator(req.ip ?? 'unknown'),
         store: new RedisStore({
           prefix: config.rateLimit.keyPrefix,
           // biome-ignore lint/suspicious/noExplicitAny: ioredis returns unknown, rate-limit-redis expects RedisReply
@@ -136,6 +154,7 @@ export function createApp(): Express {
 
   app.use(setRequestContext);
   app.use(express.json());
+  app.use(enforceDelegation);
   app.use(cacheResponse);
   app.use(invalidateCache);
 
@@ -186,11 +205,11 @@ async function stopServer(server: Server, signal: NodeJS.Signals): Promise<void>
   logger.info('Received %s, shutting down gracefully', signal);
   scheduledJob?.stop();
   const closed = new Promise<void>(resolve => server.close(() => resolve()));
-  await closeMcpServers();
   await closed;
   await Promise.allSettled([pool.end(), closeRedis()]);
   destroyS3Client();
   logger.info('Shutdown complete');
+  await stopTelemetry();
   process.exit(0);
 }
 

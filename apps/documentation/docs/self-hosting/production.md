@@ -28,7 +28,7 @@ pnpm --filter @budgetbuddyde/webapp start
 
 Turbo builds dependencies before their consumers. Run the services under a process manager such as systemd, Docker, PM2, or your hosting platform. The backend must remain running for its recurring-payment job.
 
-The backend Dockerfile builds from the repository root and uses the pinned Vite+ image only for build and dependency stages. Its runtime is glibc-based and runs as a non-root user. Build it with:
+Deploy MCP separately using the [MCP cutover guide](/self-hosting/updating#standalone-mcp-cutover).
 
 ```bash
 docker build --build-arg SOURCE_SHA="$(git rev-parse HEAD)" -f services/backend/Dockerfile -t budgetbuddyde/backend:local .
@@ -48,7 +48,7 @@ docker build -f Dockerfile -t budgetbuddyde/website:local apps/website
 
 ## Reverse proxy
 
-A minimal Caddy configuration routes the web app and backend, including authentication and MCP:
+A minimal Caddy configuration routes the web app, backend and MCP service:
 
 ```text
 app.example.com {
@@ -57,6 +57,10 @@ app.example.com {
 
 backend.example.com {
   reverse_proxy localhost:9000
+}
+
+mcp.example.com {
+  reverse_proxy localhost:8070
 }
 ```
 
@@ -73,11 +77,11 @@ Set GitHub and Google callback registrations to `https://backend.example.com/api
 | MCP (`/mcp`)                     | 120 requests/minute/IP     |
 | API keys                         | 250 requests per 5 minutes |
 
-Auth HTTP limits use `AUTH_REDIS_URL` when configured, otherwise cache `REDIS_URL`; domain limits use `REDIS_URL`. Auth export has its own strict limit. MCP uses cache Redis when configured and otherwise an in-memory limiter. Better Auth and MCP requests do not pass through the domain HTTP limiter. Add browser MCP client origins to `TRUSTED_ORIGINS`; clients without an Origin header remain allowed.
+Auth HTTP limits use `AUTH_REDIS_URL` when configured, otherwise cache `REDIS_URL`; domain limits use `REDIS_URL`. Auth export has its own strict limit. MCP uses cache Redis when configured and otherwise an in-memory limiter. Delegated REST calls use a per-user domain limit. Add browser MCP client origins to `TRUSTED_ORIGINS`; clients without an Origin header remain allowed.
 
 ## Hosting integrations
 
-The backend Dockerfile and Railway configuration include authentication and MCP. Route `/mcp` to the backend and update all MCP clients to that public URL; no separate MCP process or domain is required. Follow the [MCP cutover guide](/self-hosting/updating#integrated-mcp-cutover) to retire its previous deployment, pipeline, and monitoring. Existing hosted installations and one-click templates must replace standalone auth service environment bindings and retire that deployment during the coordinated cutover. Reverse proxies, OAuth registrations, hosting templates, and live Concourse pipelines require operator updates; repository changes do not modify those external resources.
+Deploy MCP separately using the [MCP cutover guide](/self-hosting/updating#standalone-mcp-cutover).
 
 Build the documentation image with the repository root as the Docker context, for example `docker build -f apps/documentation/Dockerfile .`. The Dockerfile needs the root `pnpm-lock.yaml`, workspace definition, and shared package manifests.
 

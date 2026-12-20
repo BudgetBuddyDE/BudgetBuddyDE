@@ -39,7 +39,7 @@ export class AppConfig extends BackendConfig {
     rateLimit: AppConfig['rateLimit'];
     exportRateLimit: AppConfig['exportRateLimit'];
   };
-  public readonly mcp: {rateLimit: {enabled: boolean; windowMs: number; limit: number}};
+  public readonly mcp: {resource: string; webOrigin: string; serviceSecret?: string};
   public readonly email: {resendApiKey: string};
   public readonly database: {
     connectionString: string;
@@ -224,6 +224,23 @@ export class AppConfig extends BackendConfig {
       throw new Error('BASE_URL must be an HTTP(S) origin without credentials, a path, query, or fragment.');
     }
 
+    const resource = new URL(
+      getOptionalEnvironmentValue(environment, 'MCP_PUBLIC_URL') ??
+        (runtime === 'production' ? 'https://mcp.budget-buddy.de/mcp' : 'http://localhost:8070/mcp'),
+    );
+    if (
+      resource.href !== resource.origin + '/mcp' ||
+      (resource.protocol !== 'https:' &&
+        !(
+          runtime !== 'production' &&
+          resource.protocol === 'http:' &&
+          ['localhost', '127.0.0.1', '[::1]'].includes(resource.hostname)
+        ))
+    )
+      throw new Error('Invalid MCP_PUBLIC_URL');
+    const serviceSecret = getOptionalEnvironmentValue(environment, 'MCP_SERVICE_SECRET');
+    if (serviceSecret && !/^[!-~]{32,}$/.test(serviceSecret))
+      throw new Error('MCP_SERVICE_SECRET must contain at least 32 printable ASCII characters');
     return new AppConfig({
       service,
       version,
@@ -271,7 +288,7 @@ export class AppConfig extends BackendConfig {
           },
         },
       },
-      mcp: {rateLimit: {enabled: runtime === 'production', windowMs: 60_000, limit: 120}},
+      mcp: {resource: resource.href, webOrigin: trustedOrigins[0] ?? 'http://localhost:3000', serviceSecret},
       email: {resendApiKey: getRequiredEnvironmentValue(environment, 'RESEND_API_KEY')},
       database: {
         connectionString: getRequiredEnvironmentValue(environment, 'DATABASE_URL'),

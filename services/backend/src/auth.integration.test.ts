@@ -6,10 +6,20 @@ import type {auth as BackendAuth} from './auth';
 type AuthWithApiKeys = typeof BackendAuth & ReturnType<typeof betterAuth<{plugins: [ReturnType<typeof apiKey>]}>>;
 
 const state = vi.hoisted(() => ({
-  database: {user: [], session: [], account: [], verification: [], apikey: []} as Record<
-    string,
-    Record<string, unknown>[]
-  >,
+  database: {
+    user: [],
+    session: [],
+    account: [],
+    verification: [],
+    apikey: [],
+    oauthResource: [],
+    oauthClient: [],
+    oauthClientResource: [],
+    oauthConsent: [],
+    oauthRefreshToken: [],
+    oauthAccessToken: [],
+    jwks: [],
+  } as Record<string, Record<string, unknown>[]>,
   secondary: new Map<string, string>(),
   initializePreferences: vi.fn(),
 }));
@@ -109,7 +119,7 @@ describe('migrated authentication with real Better Auth', () => {
     const session = await auth.api.getSession({headers: new Headers({cookie})});
     expect(session?.user.id).toBe(userId);
     expect(session?.session.userId).toBe(userId);
-    expect(state.database.session).toEqual([]);
+    expect(state.database.session).toEqual([expect.objectContaining({userId})]);
     const stored = [...state.secondary.values()].map(value => JSON.parse(value) as Record<string, unknown>);
     expect(stored).toContainEqual(
       expect.objectContaining({

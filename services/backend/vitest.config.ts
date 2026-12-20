@@ -11,7 +11,6 @@ const isolatedSuites = [
   'src/auth.test.ts',
   'src/lib/resend.test.ts',
   'src/server.test.ts',
-  'src/mcp/tools.test.ts',
   'src/__tests__/application.rateLimit.test.ts',
   'src/__tests__/application.routes.test.ts',
   'src/__tests__/attachment.handler.test.ts',

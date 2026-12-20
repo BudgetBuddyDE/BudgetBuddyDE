@@ -1,11 +1,9 @@
 import {RecurringPayment, CreateOrUpdateRecurringPaymentPayload} from '@budgetbuddyde/api/schemas';
-import * as responses from '@budgetbuddyde/api/schemas';
 import type {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {z} from 'zod';
-import {callTool} from './helpers';
-import * as domain from '../../domain/recurringPayment';
+import {callTool, type ToolContext} from './helpers';
 
-export function registerRecurringPaymentTools(server: McpServer, userId: string): void {
+export function registerRecurringPaymentTools(server: McpServer, {api, request}: ToolContext): void {
   server.registerTool(
     'list_recurring_payments',
     {
@@ -17,7 +15,7 @@ export function registerRecurringPaymentTools(server: McpServer, userId: string)
       },
     },
     async (params, _extra) => {
-      return callTool(() => domain.listRecurringPayments(userId, params), responses.GetAllRecurringPaymentsResponse);
+      return callTool('list_recurring_payments', () => api.backend.recurringPayment.getAll(params, request));
     },
   );
 
@@ -30,7 +28,7 @@ export function registerRecurringPaymentTools(server: McpServer, userId: string)
       },
     },
     async ({id}, _extra) => {
-      return callTool(() => domain.getRecurringPayment(userId, id), responses.GetRecurringPaymentResponse);
+      return callTool('get_recurring_payment', () => api.backend.recurringPayment.getById(id, request));
     },
   );
 
@@ -47,16 +45,11 @@ export function registerRecurringPaymentTools(server: McpServer, userId: string)
       },
     },
     async ({dateFrom, dateTo, includePaused, from, to}, _extra) => {
-      return callTool(
-        () =>
-          domain.listRecurringPaymentOccurrences(userId, {
-            $dateFrom: dateFrom,
-            $dateTo: dateTo,
-            $includePaused: includePaused,
-            from,
-            to,
-          }),
-        responses.GetRecurringPaymentOccurrencesResponse,
+      return callTool('list_recurring_payment_occurrences', () =>
+        api.backend.recurringPayment.getOccurrences(
+          {$dateFrom: dateFrom, $dateTo: dateTo, $includePaused: includePaused, from, to},
+          request,
+        ),
       );
     },
   );
@@ -68,7 +61,7 @@ export function registerRecurringPaymentTools(server: McpServer, userId: string)
       inputSchema: CreateOrUpdateRecurringPaymentPayload,
     },
     async (payload, _extra) => {
-      return callTool(() => domain.createRecurringPayment(userId, payload), responses.CreateRecurringPaymentResponse);
+      return callTool('create_recurring_payment', () => api.backend.recurringPayment.create(payload, request));
     },
   );
 
@@ -81,10 +74,7 @@ export function registerRecurringPaymentTools(server: McpServer, userId: string)
       }),
     },
     async ({id, ...payload}, _extra) => {
-      return callTool(
-        () => domain.updateRecurringPayment(userId, id, payload),
-        responses.UpdateRecurringPaymentResponse,
-      );
+      return callTool('update_recurring_payment', () => api.backend.recurringPayment.updateById(id, payload, request));
     },
   );
 
@@ -97,7 +87,7 @@ export function registerRecurringPaymentTools(server: McpServer, userId: string)
       },
     },
     async ({id}, _extra) => {
-      return callTool(() => domain.removeRecurringPayment(userId, id), responses.DeleteRecurringPaymentResponse);
+      return callTool('delete_recurring_payment', () => api.backend.recurringPayment.deleteById(id, request));
     },
   );
 }

@@ -1,4 +1,5 @@
 import {apiKeyClient} from '@better-auth/api-key/client';
+import {oauthProviderClient} from '@better-auth/oauth-provider/client';
 import {createAuthClient} from 'better-auth/react';
 import {redirect} from 'next/navigation';
 import {webappConfig} from './config';
@@ -13,7 +14,7 @@ export const authClient = createAuthClient({
       } else logger.error('Authentication request failed', {status: e.error.status});
     },
   },
-  plugins: [apiKeyClient()],
+  plugins: [apiKeyClient(), oauthProviderClient()],
 });
 
 export const signOut = (onSuccess?: () => void, onError?: () => void) =>

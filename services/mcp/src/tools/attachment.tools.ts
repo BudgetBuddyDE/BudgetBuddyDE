@@ -1,12 +1,9 @@
 import {Attachment, SignedAttachmentUrlTTL} from '@budgetbuddyde/api/schemas';
-import * as responses from '@budgetbuddyde/api/schemas';
 import type {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {z} from 'zod';
-import {callTool} from './helpers';
-import * as domain from '../../domain/attachment';
-import {listTransactionAttachments} from '../../domain/transaction';
+import {callTool, type ToolContext} from './helpers';
 
-export function registerAttachmentTools(server: McpServer, userId: string): void {
+export function registerAttachmentTools(server: McpServer, {api, request}: ToolContext): void {
   server.registerTool(
     'get_attachment',
     {
@@ -17,7 +14,7 @@ export function registerAttachmentTools(server: McpServer, userId: string): void
       },
     },
     async ({id, ttl}, _extra) => {
-      return callTool(() => domain.getAttachment(userId, id, {ttl}), responses.GetAttachmentResponse);
+      return callTool('get_attachment', () => api.backend.attachment.getById(id, {ttl}, request));
     },
   );
 
@@ -32,9 +29,8 @@ export function registerAttachmentTools(server: McpServer, userId: string): void
       },
     },
     async ({transactionId, ...query}, _extra) => {
-      return callTool(
-        () => listTransactionAttachments(userId, transactionId, query),
-        responses.GetTransactionAttachmentsResponse,
+      return callTool('list_transaction_attachments', () =>
+        api.backend.transaction.getTransactionAttachments(transactionId, query, request),
       );
     },
   );

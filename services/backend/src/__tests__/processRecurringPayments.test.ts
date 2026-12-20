@@ -46,7 +46,7 @@ describe('processRecurringPayments', () => {
     expect(createTransaction).toHaveBeenCalledTimes(2);
     expect(createTransaction.mock.calls.map(([payment]) => payment.id)).toEqual(['daily', 'weekly-due']);
     expect(createTransaction).toHaveBeenCalledWith(daily, '2026-08-28', expect.any(Date));
-    expect(info).toHaveBeenCalledWith(expect.stringContaining('2026-08-28'), {scheduledFor: '2026-08-28'});
+    expect(info).toHaveBeenCalledWith('Recurring payments due', {dueCount: 2});
   });
 
   it('does not create a catch-up transaction when no candidate is due', async () => {
@@ -125,7 +125,7 @@ describe('processRecurringPayments', () => {
 
     expect(invalidateUserCaches).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
-    expect(info).toHaveBeenLastCalledWith(expect.stringContaining('1 skipped'), {
+    expect(info).toHaveBeenLastCalledWith('Recurring payments completed', {
       scheduledFor: '2026-08-28',
       processedCount: 0,
       skippedCount: 1,

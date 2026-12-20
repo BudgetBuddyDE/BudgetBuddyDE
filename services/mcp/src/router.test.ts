@@ -1,56 +1,62 @@
 import type {Server} from 'node:http';
 import type {AddressInfo} from 'node:net';
+import {BackendError} from '@budgetbuddyde/api';
 import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import cors from 'cors';
 import express from 'express';
 import {z} from 'zod';
-import {extractApiKey} from './authentication';
+import {api} from './authentication';
 import {closeMcpServers, createMcpRouter, validateMcpOrigin} from './router';
-import {getSession} from '../__tests__/mocks/auth';
-import {setConfigOverrides} from '../__tests__/mocks/configState';
-import {logger} from '../__tests__/mocks/logger';
-import {redisClient} from '../__tests__/mocks/redis';
 
-const mocks = {
+const mocks = vi.hoisted(() => ({
   config: {
-    service: 'backend',
-    version: '1.0',
+    service: 'mcp',
+    version: '1',
+    resource: 'http://localhost:8070/mcp',
+    issuer: 'http://localhost:9000/api/auth',
+    backend: 'http://localhost:9000',
+    serviceSecret: 'test',
     redis: {url: undefined as string | undefined},
-    auth: {trustedOrigins: ['http://localhost:3000']},
-    mcp: {rateLimit: {enabled: false, windowMs: 60_000, limit: 2}},
+    trustedOrigins: ['http://localhost:3000'],
+    rateLimit: {enabled: false, windowMs: 60000, limit: 2},
   },
-  redisCall: redisClient.call,
-  getSession,
-  logger,
-};
+  redisCall: vi.fn(),
+  exchange: vi.fn(),
+  logger: {error: vi.fn(), child: () => undefined},
+}));
+vi.mock('./config', () => ({
+  config: mocks.config,
+  logger: mocks.logger,
+  getRedisClient: () => ({call: mocks.redisCall}),
+}));
 vi.mock('./tools', () => ({
-  registerAllTools: (server: McpServer, userId: string) => {
+  registerAllTools: (server: McpServer, ctx: {request: RequestInit}) => {
     server.registerTool('owner', {inputSchema: {delay: z.number().optional()}}, async ({delay}) => {
       if (delay) await new Promise(resolve => setTimeout(resolve, delay));
-      return {content: [{type: 'text', text: userId}]};
+      return {
+        content: [
+          {type: 'text', text: new Headers(ctx.request.headers).get('authorization')?.replace('Bearer mcp_', '') ?? ''},
+        ],
+      };
     });
   },
 }));
+
 let server: Server;
 let base: string;
 beforeEach(async () => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
-  setConfigOverrides({
-    service: mocks.config.service,
-    version: mocks.config.version,
-    redis: mocks.config.redis,
-    auth: mocks.config.auth,
-    mcp: mocks.config.mcp,
-  });
-  mocks.config.mcp.rateLimit.enabled = false;
+  vi.spyOn(api.auth.mcp, 'exchange').mockImplementation(mocks.exchange);
+  mocks.config.rateLimit.enabled = false;
   mocks.config.redis.url = undefined;
   mocks.redisCall.mockImplementation(async (command: string) => (command === 'SCRIPT' ? 'sha' : [1, 60_000]));
-  mocks.getSession.mockImplementation(async ({headers}: {headers: Headers}) => {
-    const key = headers.get('x-api-key');
-    return key === 'invalid' ? null : {user: {id: key}};
-  });
+  mocks.exchange.mockImplementation(async ({credential}) =>
+    credential === 'invalid'
+      ? [null, new BackendError(401, '')]
+      : [{accessToken: credential, scopes: ['mcp:tools', 'mcp:read', 'mcp:write']}, null],
+  );
 });
 afterEach(async () => {
   await closeMcpServers();
@@ -63,7 +69,7 @@ afterEach(async () => {
 async function start() {
   const app = express();
   app.use('/mcp', validateMcpOrigin);
-  app.use(cors({origin: mocks.config.auth.trustedOrigins}));
+  app.use(cors({origin: mocks.config.trustedOrigins}));
   app.use('/mcp', createMcpRouter());
   app.get('/api/domain', (_req, res) => res.json({domain: true}));
   server = app.listen(0);
@@ -89,12 +95,32 @@ async function result(response: Response) {
   return JSON.parse(text.startsWith('event:') ? text.split('data: ')[1].trim() : text);
 }
 
-it('preserves both header forms and precedence without accepting cookies', () => {
-  expect(extractApiKey({headers: {'x-api-key': ['primary'], authorization: 'Bearer secondary'}})).toBe('primary');
-  expect(extractApiKey({headers: {authorization: 'bEaReR secret'}})).toBe('secret');
-  expect(extractApiKey({headers: {cookie: 'session=secret'}})).toBeUndefined();
-  expect(extractApiKey({headers: {authorization: 'Basic secret'}})).toBeUndefined();
-  expect(extractApiKey({headers: {authorization: 'Bearer secret extra'}})).toBeUndefined();
+it.each([
+  ['delete_transaction', {}],
+  ['update_budget', {categories: []}],
+  ['get_attachment', {}],
+  ['list_transaction_attachments', {}],
+] as const)('rejects %s without the additional scope', async (name, args) => {
+  await start();
+  const res = await request(rpc('tools/call', {name, arguments: args}));
+  expect(res.status).toBe(403);
+  expect(res.headers.get('www-authenticate')).toContain('insufficient_scope');
+});
+
+it('prefers x-api-key and challenges unauthenticated callers', async () => {
+  await start();
+  await request(rpc('tools/list'), {'x-api-key': 'primary', authorization: 'Bearer secondary'});
+  expect(mocks.exchange.mock.calls[0][0]).toEqual({kind: 'api-key', credential: 'primary'});
+  const response = await request(rpc('tools/list'), {});
+  expect(response.headers.get('www-authenticate')).toContain('/.well-known/oauth-protected-resource/mcp');
+});
+it('requires explicit rights for receipts and destructive changes', async () => {
+  await start();
+  for (const name of ['get_attachment', 'list_transaction_attachments', 'delete_transaction', 'update_budget']) {
+    const response = await request(rpc('tools/call', {name, arguments: {categories: []}}));
+    expect(response.status).toBe(403);
+    expect(response.headers.get('www-authenticate')).toContain('insufficient_scope');
+  }
 });
 it('initializes the real stateless SDK and lists tools', async () => {
   await start();
@@ -106,7 +132,7 @@ it('initializes the real stateless SDK and lists tools', async () => {
   expect((await result(init)).result.serverInfo.name).toBe('@budgetbuddyde/mcp');
   const list = await request(rpc('tools/list'));
   expect((await result(list)).result.tools[0].name).toBe('owner');
-  expect(mocks.getSession).toHaveBeenCalledTimes(2);
+  expect(mocks.exchange).toHaveBeenCalledTimes(2);
 });
 it('keeps concurrently authenticated owners isolated', async () => {
   await start();
@@ -116,7 +142,7 @@ it('keeps concurrently authenticated owners isolated', async () => {
   ]);
   const results = await Promise.all(responses.map(result));
   expect(results.map(value => value.result.content[0].text)).toEqual(['alice', 'bob']);
-  expect(mocks.getSession).toHaveBeenCalledTimes(2);
+  expect(mocks.exchange).toHaveBeenCalledTimes(2);
 });
 it.each([{}, {cookie: 'session=valid'}, {'x-api-key': 'invalid'}])(
   'rejects missing or invalid keys %j before initialize',
@@ -127,19 +153,19 @@ it.each([{}, {cookie: 'session=valid'}, {'x-api-key': 'invalid'}])(
 );
 it.each([401, 403])('maps rejected/expired credentials (%s) to generic 401', async statusCode => {
   await start();
-  mocks.getSession.mockRejectedValue({statusCode, message: 'secret'});
+  mocks.exchange.mockRejectedValue(new BackendError(statusCode, 'secret'));
   const response = await request(rpc('tools/list'));
   expect(response.status).toBe(401);
   expect(await response.text()).not.toContain('secret');
 });
 it('preserves API-key quota errors', async () => {
   await start();
-  mocks.getSession.mockRejectedValue({statusCode: 401, body: {code: 'RATE_LIMITED'}});
+  mocks.exchange.mockRejectedValue(new BackendError(429, 'quota'));
   expect((await request(rpc('tools/list'))).status).toBe(429);
 });
 it('hides unexpected authentication failures', async () => {
   await start();
-  mocks.getSession.mockRejectedValue(new Error('database credential'));
+  mocks.exchange.mockRejectedValue(new Error('database credential'));
   const response = await request(rpc('tools/list'));
   expect(response.status).toBe(503);
   expect(await response.json()).toEqual({error: 'Authentication failed'});
@@ -147,18 +173,18 @@ it('hides unexpected authentication failures', async () => {
 it('checks origins before authentication and permits configured origins', async () => {
   await start();
   expect((await request(rpc('tools/list'), {Origin: 'https://foreign.example'})).status).toBe(403);
-  expect(mocks.getSession).not.toHaveBeenCalled();
+  expect(mocks.exchange).not.toHaveBeenCalled();
   expect((await request(rpc('tools/list'), {Origin: 'http://localhost:3000', 'x-api-key': 'alice'})).status).toBe(200);
 });
 it('limits only MCP independently of domain endpoints', async () => {
-  mocks.config.mcp.rateLimit.enabled = true;
+  mocks.config.rateLimit.enabled = true;
   await start();
   expect((await request(rpc('tools/list'))).status).toBe(200);
   expect((await request(rpc('tools/list'))).status).toBe(200);
   const response = await request(rpc('tools/list'));
   expect(response.status).toBe(429);
   expect(response.headers.get('retry-after')).toBeTruthy();
-  expect(mocks.getSession).toHaveBeenCalledTimes(2);
+  expect(mocks.exchange).toHaveBeenCalledTimes(2);
   expect((await fetch(`${base}/api/domain`)).status).toBe(200);
 });
 it('returns parse errors without exposing internals', async () => {
@@ -210,10 +236,10 @@ it('rejects foreign preflight origins before CORS and permits trusted preflights
   expect((await fetch(`${base}/mcp`, {method: 'OPTIONS', headers})).status).toBe(403);
   headers.Origin = 'http://localhost:3000';
   expect((await fetch(`${base}/mcp`, {method: 'OPTIONS', headers})).status).toBe(204);
-  expect(mocks.getSession).not.toHaveBeenCalled();
+  expect(mocks.exchange).not.toHaveBeenCalled();
 });
 it('uses the independent Redis limiter when available', async () => {
-  mocks.config.mcp.rateLimit.enabled = true;
+  mocks.config.rateLimit.enabled = true;
   mocks.config.redis.url = 'redis://unit';
   await start();
   expect((await request(rpc('tools/list'))).status).toBe(200);

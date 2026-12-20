@@ -12,8 +12,8 @@ export const db = drizzle({
   logger:
     config.log.level === 'debug'
       ? {
-          logQuery(query, params) {
-            drizzleLogger.debug('Query "%s" with params %s executed', query, params.join(', '));
+          logQuery() {
+            drizzleLogger.debug('Query executed');
           },
         }
       : undefined,

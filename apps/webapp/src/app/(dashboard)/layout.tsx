@@ -1,3 +1,4 @@
+import {identify, pseudonym, requestScope} from '@budgetbuddyde/logger/node';
 import {Box, Container} from '@mui/material';
 import {cookies, headers} from 'next/headers';
 import {getMessages} from 'next-intl/server';
@@ -14,6 +15,7 @@ import {Drawer, DrawerProvider} from '@/components/Layout/Drawer';
 import {Footer} from '@/components/Layout/Footer';
 import {AuthenticatedMain} from '@/components/Layout/Main';
 import {normalizeLocale} from '@/i18n/config';
+import {logger} from '@/logger';
 import {LayoutWrapper} from '../layout-wrapper';
 
 export default async function Layout({children}: React.PropsWithChildren) {
@@ -22,6 +24,11 @@ export default async function Layout({children}: React.PropsWithChildren) {
     cache: 'no-store',
   });
   if (preferenceError) throw preferenceError;
+  // Use the authenticated, validated response without another session lookup.
+  requestScope(() => {
+    identify(pseudonym(preferenceResult.data.ownerId));
+    logger.info('Dashboard preferences loaded');
+  });
   const locale = normalizeLocale(preferenceResult.data.language);
   const messages = await getMessages();
   const cookieStore = await cookies();

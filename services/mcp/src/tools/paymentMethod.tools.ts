@@ -1,11 +1,9 @@
 import {PaymentMethod, CreateOrUpdatePaymentMethodPayload} from '@budgetbuddyde/api/schemas';
-import * as responses from '@budgetbuddyde/api/schemas';
 import type {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {z} from 'zod';
-import {callTool} from './helpers';
-import * as domain from '../../domain/paymentMethod';
+import {callTool, type ToolContext} from './helpers';
 
-export function registerPaymentMethodTools(server: McpServer, userId: string): void {
+export function registerPaymentMethodTools(server: McpServer, {api, request}: ToolContext): void {
   server.registerTool(
     'list_payment_methods',
     {
@@ -17,7 +15,7 @@ export function registerPaymentMethodTools(server: McpServer, userId: string): v
       },
     },
     async (params, _extra) => {
-      return callTool(() => domain.list(userId, params), responses.GetAllPaymentMethodsResponse);
+      return callTool('list_payment_methods', () => api.backend.paymentMethod.getAll(params, request));
     },
   );
 
@@ -30,7 +28,7 @@ export function registerPaymentMethodTools(server: McpServer, userId: string): v
       },
     },
     async ({id}, _extra) => {
-      return callTool(() => domain.get(userId, id), responses.GetPaymentMethodResponse);
+      return callTool('get_payment_method', () => api.backend.paymentMethod.getById(id, request));
     },
   );
 
@@ -41,7 +39,7 @@ export function registerPaymentMethodTools(server: McpServer, userId: string): v
       inputSchema: CreateOrUpdatePaymentMethodPayload,
     },
     async (payload, _extra) => {
-      return callTool(() => domain.create(userId, payload), responses.CreatePaymentMethodResponse);
+      return callTool('create_payment_method', () => api.backend.paymentMethod.create(payload, request));
     },
   );
 
@@ -54,7 +52,7 @@ export function registerPaymentMethodTools(server: McpServer, userId: string): v
       }),
     },
     async ({id, ...payload}, _extra) => {
-      return callTool(() => domain.update(userId, id, payload), responses.UpdatePaymentMethodResponse);
+      return callTool('update_payment_method', () => api.backend.paymentMethod.updateById(id, payload, request));
     },
   );
 
@@ -67,7 +65,7 @@ export function registerPaymentMethodTools(server: McpServer, userId: string): v
       },
     },
     async ({id}, _extra) => {
-      return callTool(() => domain.remove(userId, id), responses.DeletePaymentMethodResponse);
+      return callTool('delete_payment_method', () => api.backend.paymentMethod.deleteById(id, request));
     },
   );
 }

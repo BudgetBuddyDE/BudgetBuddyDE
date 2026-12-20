@@ -71,6 +71,16 @@ function makeResponse(): Response & {_jsonBody: unknown} {
 }
 
 suite('Cache', () => {
+  it('never serves a cached receipt to a delegated transaction read', async () => {
+    const req = makeRequest({path: '/api/transaction', originalUrl: '/api/transaction'});
+    req.context.mcpScopes = ['mcp:tools', 'mcp:read'];
+    const next = vi.fn();
+    const res = makeResponse();
+    await cacheResponse(req, res, next);
+    expect(next).toHaveBeenCalledOnce();
+    expect(mockRedisGet).not.toHaveBeenCalled();
+    expect(res._jsonBody).toBeUndefined();
+  });
   describe('isCacheAvailable', () => {
     it('returns true when REDIS_URL is set and cache is enabled', () => {
       mockConfig.redis.url = 'redis://localhost:6379';

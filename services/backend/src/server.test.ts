@@ -24,7 +24,6 @@ const mocks = vi.hoisted(() => ({
   checkConnection: vi.fn(),
   end: vi.fn(),
   closeRedis: vi.fn(),
-  closeMcp: vi.fn(),
   destroyS3: vi.fn(),
   redis: {status: 'ready', call: vi.fn()},
   authRedis: {status: 'ready', call: vi.fn()},
@@ -40,19 +39,6 @@ const mocks = vi.hoisted(() => ({
   recurring: vi.fn(),
   logger: {info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn()},
 }));
-vi.mock('./mcp/router', async () => {
-  const {Router, json} = await import('express');
-  return {
-    createMcpRouter: () => {
-      const router = Router();
-      router.use(json());
-      router.all('/', (req, res) => res.json({mcp: true, parsed: req.body}));
-      return router;
-    },
-    closeMcpServers: mocks.closeMcp,
-    validateMcpOrigin: (_req: Request, _res: Response, next: () => void) => next(),
-  };
-});
 vi.mock('./config', () => ({config: mocks.config}));
 vi.mock('./auth', () => ({auth: {api: {getSession: mocks.getSession}}}));
 vi.mock('better-auth/node', () => ({toNodeHandler: () => mocks.authHandler}));
@@ -162,18 +148,9 @@ describe('backend app composition', () => {
     expect(mocks.cache).not.toHaveBeenCalled();
   });
 
-  it('mounts MCP before domain authentication, parsing, caching and limits', async () => {
-    mocks.getSession.mockResolvedValue(null);
-    mocks.config.rateLimit.enabled = true;
-    const res = await request('/mcp', {
-      method: 'POST',
-      headers: {'content-type': 'application/json'},
-      body: '{"jsonrpc":"2.0"}',
-    });
-    expect(res.body).toEqual({mcp: true, parsed: {jsonrpc: '2.0'}});
+  it('serves authorization metadata outside domain authentication', async () => {
+    expect((await request('/.well-known/oauth-authorization-server/api/auth')).status).toBe(200);
     expect(mocks.getSession).not.toHaveBeenCalled();
-    expect(mocks.cache).not.toHaveBeenCalled();
-    expect(mocks.invalidate).not.toHaveBeenCalled();
   });
 
   it('dispatches export before the auth wildcard and domain middleware', async () => {
@@ -253,12 +230,14 @@ describe('backend app composition', () => {
     expect(options.map(option => [option.limit, option.windowMs, option.store.options.prefix])).toEqual([
       [500, 300000, 'auth:'],
       [2, 900000, 'auth-export:'],
+      [120, 60000, 'auth:mcp-exchange:'],
+      [120, 60000, 'auth:mcp-delegation:'],
       [300, 300000, 'domain:'],
     ]);
     mocks.redis.call.mockResolvedValue('OK');
     for (const {options: storeOptions} of mocks.stores) await storeOptions.sendCommand('GET', 'key');
     expect(mocks.redis.call).toHaveBeenCalledTimes(1);
-    expect(mocks.authRedis.call).toHaveBeenCalledTimes(2);
+    expect(mocks.authRedis.call).toHaveBeenCalledTimes(4);
     expect(options[1].keyGenerator({ip: '127.0.0.1'})).toBe('ip:127.0.0.1');
     expect(options[1].keyGenerator({})).toBe('ip:unknown');
     const res = {status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis(), end: vi.fn()};
@@ -284,7 +263,7 @@ describe('backend app composition', () => {
     mocks.config.auth.exportRateLimit.enabled = true;
     createApp();
     for (const {options} of mocks.stores) await options.sendCommand('INCR', 'key');
-    expect(mocks.authRedis.call).toHaveBeenCalledTimes(2);
+    expect(mocks.authRedis.call).toHaveBeenCalledTimes(4);
     expect(mocks.redis.call).not.toHaveBeenCalled();
   });
 });
@@ -311,7 +290,6 @@ describe('backend startup and shutdown', () => {
     listeners.get(signal)!(signal);
     await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(0));
     expect(mocks.stop).toHaveBeenCalledOnce();
-    expect(mocks.closeMcp).toHaveBeenCalledOnce();
     expect(mocks.end).toHaveBeenCalledOnce();
     expect(mocks.closeRedis).toHaveBeenCalledOnce();
     expect(mocks.destroyS3).toHaveBeenCalledOnce();
