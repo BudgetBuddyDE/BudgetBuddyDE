@@ -111,11 +111,7 @@ export default defineRailway(ctx => {
   });
   const attachments = bucket('attachments', {region: 'ams'});
   const Documentation = service('Documentation', {
-    source: github('BudgetBuddyDE/BudgetBuddyDE', {
-      branch: 'main',
-      checkSuites: true,
-      rootDirectory: '/apps/documentation',
-    }),
+    source: BudgetBuddyDE,
     build: {
       buildEnvironment: 'V3',
       builder: 'DOCKERFILE',
