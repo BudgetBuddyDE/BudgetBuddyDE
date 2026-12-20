@@ -18,7 +18,7 @@ import {logger} from './lib/logger';
 import {destroyS3Client} from './lib/s3';
 import {cacheResponse, handleError, invalidateCache, logRequest, servedBy, setRequestContext} from './middleware';
 import {ApiResponse, HTTPStatusCode} from './models';
-import {exchange, delegatedContext, enforceDelegation} from './oauth/access';
+import {enforceDelegation, mountMcpAccess} from './oauth/access';
 import {connections} from './oauth/connections';
 import {beginAuthorization} from './oauth/provider';
 import {
@@ -121,8 +121,16 @@ export function createApp(): Express {
   const authHandler = toNodeHandler(auth);
   app.all('/api/auth/{*splat}', authHandler);
   app.get('/.well-known/oauth-authorization-server/api/auth', authHandler);
-  app.post('/api/mcp/exchange', express.json({limit: '24kb'}), exchange);
-  app.use(delegatedContext);
+  const authLimit = config.auth.rateLimit;
+  mountMcpAccess(
+    app,
+    authLimit.enabled
+      ? {
+          exchange: authRedisStore(authLimit.keyPrefix + 'mcp-exchange:'),
+          delegation: authRedisStore(authLimit.keyPrefix + 'mcp-delegation:'),
+        }
+      : undefined,
+  );
   if (config.rateLimit.enabled) {
     app.use(
       rateLimit({

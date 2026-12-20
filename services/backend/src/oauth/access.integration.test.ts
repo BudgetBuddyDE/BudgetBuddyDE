@@ -2,9 +2,10 @@ import {randomUUID} from 'node:crypto';
 import type {Server} from 'node:http';
 import type {AddressInfo} from 'node:net';
 import express from 'express';
+import {MemoryStore} from 'express-rate-limit';
 import {exportJWK, generateKeyPair, SignJWT, type JWTPayload} from 'jose';
 import {afterAll, beforeAll, beforeEach, expect, it, vi} from 'vite-plus/test';
-import {delegatedContext, enforceDelegation, exchange, allowed} from './access';
+import {allowed, enforceDelegation, mountMcpAccess} from './access';
 
 const state = vi.hoisted(() => ({
   grant: vi.fn(),
@@ -48,6 +49,7 @@ it.each([
   ).toBe(result);
 });
 
+const stores = {exchange: new MemoryStore(), delegation: new MemoryStore()};
 let server: Server;
 let url: string;
 let issue: (payload: JWTPayload, typ?: string) => Promise<string>;
@@ -58,9 +60,8 @@ beforeAll(async () => {
   issue = (payload, typ = 'JWT') => new SignJWT(payload).setProtectedHeader({alg: 'ES256', typ}).sign(pair.privateKey);
   state.sign.mockImplementation(async ({body}) => ({token: await issue(body.payload)}));
   const app = express();
-  app.use(express.json());
-  app.post('/exchange', exchange);
-  app.use(delegatedContext, enforceDelegation);
+  mountMcpAccess(app, stores);
+  app.use(express.json(), enforceDelegation);
   app.use((req, res) => res.json({id: req.context?.user?.id}));
   server = app.listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
@@ -69,14 +70,15 @@ beforeAll(async () => {
 afterAll(() => {
   server.close();
 });
-beforeEach(() => {
+beforeEach(async () => {
+  await Promise.all([stores.exchange.resetAll(), stores.delegation.resetAll()]);
   state.grant.mockResolvedValue({scopes: ['mcp:tools', 'mcp:read']});
   state.user.mockResolvedValue({id: 'owner'});
   state.session.mockResolvedValue({user: {id: 'owner'}});
 });
 const basic = 'Basic ' + btoa('budgetbuddy-mcp:private');
 function swap(credential: string, kind = 'oauth', authorization = basic) {
-  return fetch(url + '/exchange', {
+  return fetch(url + '/api/mcp/exchange', {
     method: 'POST',
     headers: {authorization, 'content-type': 'application/json'},
     body: JSON.stringify({kind, credential}),
@@ -102,6 +104,32 @@ function oauth(overrides: JWTPayload = {}) {
     'at+jwt',
   );
 }
+it('blocks excess exchanges before credential lookup without blocking delegated requests', async () => {
+  const {accessToken} = await (await swap('key', 'api-key')).json();
+  state.session.mockResolvedValue(null);
+  for (let i = 0; i < 120; i++) {
+    expect((await swap('invalid', 'api-key')).status).toBe(401);
+  }
+  state.session.mockClear();
+  expect((await swap('invalid', 'api-key')).status).toBe(429);
+  expect(state.session).not.toHaveBeenCalled();
+  expect((await read(accessToken)).status).toBe(200);
+});
+
+it('limits failed delegations before key lookup and excludes scope denials and ordinary requests', async () => {
+  const token = await oauth();
+  const {accessToken} = await (await swap(token)).json();
+  expect((await read(accessToken, '/api/attachment/' + id)).status).toBe(403);
+  for (let i = 0; i < 120; i++) {
+    expect((await read('invalid')).status).toBe(401);
+  }
+  state.keys.mockClear();
+  expect((await read('invalid')).status).toBe(429);
+  expect(state.keys).not.toHaveBeenCalled();
+  expect((await fetch(url + '/api/transaction')).status).toBe(200);
+  expect((await swap(token)).status).toBe(200);
+});
+
 it('checks the live grant again on every REST request', async () => {
   const token = await oauth();
   const response = await swap(token);

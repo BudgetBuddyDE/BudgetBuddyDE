@@ -1,7 +1,8 @@
 import {timingSafeEqual} from 'node:crypto';
 import {McpCredential, mcpScopes} from '@budgetbuddyde/api';
 import {pseudonym, identify, operation} from '@budgetbuddyde/logger/node';
-import type {RequestHandler} from 'express';
+import express, {type Express, type Request, type RequestHandler} from 'express';
+import rateLimit, {type Store} from 'express-rate-limit';
 import {createLocalJWKSet, errors, jwtVerify} from 'jose';
 import {z} from 'zod';
 import {auth} from '../auth';
@@ -68,7 +69,41 @@ async function authenticate({kind, credential}: z.infer<typeof McpCredential>): 
   return (await active(principal)) ? principal : null;
 }
 
-export const exchange: RequestHandler = async (req, res) => {
+const delegatedToken = (req: Request) => /^Bearer mcp_(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
+
+export function mountMcpAccess(app: Express, stores?: {exchange: Store; delegation: Store}) {
+  const options = {
+    windowMs: 60_000,
+    limit: 120,
+    skipSuccessfulRequests: true,
+    legacyHeaders: false,
+    standardHeaders: 'draft-7' as const,
+  };
+  app.post(
+    '/api/mcp/exchange',
+    rateLimit({...options, store: stores?.exchange}),
+    express.json({limit: '24kb'}),
+    exchange,
+  );
+  app.use(
+    rateLimit({
+      ...options,
+      store: stores?.delegation,
+      skip: req => !delegatedToken(req),
+      // A downstream scope denial or domain error is not an authentication failure.
+      requestWasSuccessful: req => Boolean(req.context?.mcpScopes),
+      handler: (_req, res) => {
+        ApiResponse.expressBuilder(res)
+          .withStatus(HTTPStatusCode.TOO_MANY_REQUESTS)
+          .withMessage('Too many authentication attempts. Please try again later.')
+          .buildAndSend();
+      },
+    }),
+    delegatedContext,
+  );
+}
+
+const exchange: RequestHandler = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const secret = config.mcp.serviceSecret;
   const input = McpCredential.safeParse(req.body);
@@ -115,8 +150,8 @@ export const exchange: RequestHandler = async (req, res) => {
 };
 
 /** Validate only the dedicated REST credential. Direct API keys and cookie sessions keep their own path. */
-export const delegatedContext: RequestHandler = async (req, res, next) => {
-  const token = /^Bearer mcp_(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
+const delegatedContext: RequestHandler = async (req, res, next) => {
+  const token = delegatedToken(req);
   if (!token) {
     next();
     return;

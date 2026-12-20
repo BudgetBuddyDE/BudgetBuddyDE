@@ -230,12 +230,14 @@ describe('backend app composition', () => {
     expect(options.map(option => [option.limit, option.windowMs, option.store.options.prefix])).toEqual([
       [500, 300000, 'auth:'],
       [2, 900000, 'auth-export:'],
+      [120, 60000, 'auth:mcp-exchange:'],
+      [120, 60000, 'auth:mcp-delegation:'],
       [300, 300000, 'domain:'],
     ]);
     mocks.redis.call.mockResolvedValue('OK');
     for (const {options: storeOptions} of mocks.stores) await storeOptions.sendCommand('GET', 'key');
     expect(mocks.redis.call).toHaveBeenCalledTimes(1);
-    expect(mocks.authRedis.call).toHaveBeenCalledTimes(2);
+    expect(mocks.authRedis.call).toHaveBeenCalledTimes(4);
     expect(options[1].keyGenerator({ip: '127.0.0.1'})).toBe('ip:127.0.0.1');
     expect(options[1].keyGenerator({})).toBe('ip:unknown');
     const res = {status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis(), end: vi.fn()};
@@ -261,7 +263,7 @@ describe('backend app composition', () => {
     mocks.config.auth.exportRateLimit.enabled = true;
     createApp();
     for (const {options} of mocks.stores) await options.sendCommand('INCR', 'key');
-    expect(mocks.authRedis.call).toHaveBeenCalledTimes(2);
+    expect(mocks.authRedis.call).toHaveBeenCalledTimes(4);
     expect(mocks.redis.call).not.toHaveBeenCalled();
   });
 });
