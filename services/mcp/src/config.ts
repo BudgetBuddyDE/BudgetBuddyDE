@@ -7,9 +7,7 @@ import {
   getTrustedOrigins,
 } from '@budgetbuddyde/core/config/BackendConfig';
 import {getLogLevel} from '@budgetbuddyde/logger';
-import {createServiceLogger} from '@budgetbuddyde/logger/node';
 import 'dotenv/config';
-import {Redis} from 'ioredis';
 import {name, version} from '../package.json';
 
 export function loadConfig(env: NodeJS.ProcessEnv) {
@@ -48,39 +46,10 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
     serviceSecret,
     trustProxy: getTrustProxy(env.TRUST_PROXY, runtime),
     trustedOrigins: trustedOrigins.length || production ? trustedOrigins : ['http://localhost:3000'],
+    log: {level: getLogLevel(env.LOG_LEVEL)},
     redis: {url: getOptionalEnvironmentValue(env, 'REDIS_URL'), database: getRedisDatabase(env.REDIS_DB, 1)},
     rateLimit: {enabled: production, windowMs: 60000, limit: 120},
   };
 }
 
 export const config = loadConfig(process.env);
-export const logger = createServiceLogger(
-  {service: name, version, runtime: config.runtime},
-  getLogLevel(process.env.LOG_LEVEL),
-);
-let redis: Redis | undefined;
-export function getRedisClient() {
-  if (!config.redis.url) throw new Error('No Redis configured');
-  if (!redis) {
-    redis = new Redis(config.redis.url, {
-      db: config.redis.database,
-      lazyConnect: true,
-      maxRetriesPerRequest: 1,
-      enableOfflineQueue: false,
-    });
-    redis.on('error', () => logger.error('MCP Redis unavailable'));
-  }
-  return redis;
-}
-export async function connectRedis() {
-  if (!config.redis.url) return;
-  const client = getRedisClient();
-  if (client.status === 'ready') return;
-  logger.info('Connecting to Redis');
-  await client.connect();
-  logger.info('Redis connection established');
-}
-export function closeRedis() {
-  redis?.disconnect();
-  redis = undefined;
-}
