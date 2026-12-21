@@ -48,6 +48,11 @@
       "cache": false,
       "persistent": true
     },
+    "start:instrumentation": {
+      "dependsOn": ["^build"],
+      "cache": false,
+      "persistent": true
+    },
     "build": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
