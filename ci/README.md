@@ -31,8 +31,13 @@ See the [operations guide](../apps/documentation/docs/ci/operating.md).
 
 ## Other jobs
 
-After a successful `build` on the configured branch, `apply-iac` installs the
-pinned Railway CLI, saves a plan, and applies exactly that plan. Destructive changes such as deleting
+Both `validate-iac` and `apply-iac` run the pinned Railway CLI through `pnpm dlx`,
+so the CLI needs no global installation or manual `PATH` setup. pnpm runs the
+CLI's postinstall script automatically. If setup fails, check the pnpm version,
+download output and `railway --version` in the task log.
+
+After a successful `build` on the configured branch, `apply-iac` saves a plan
+and applies exactly that plan. Destructive changes such as deleting
 services or variables are rejected by the non-interactive apply and must be run
 manually with `--confirm-destructive`.
 
