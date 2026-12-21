@@ -7,3 +7,5 @@ This stateless Streamable HTTP service calls the backend using `@budgetbuddyde/a
 3. Check `http://localhost:8070/health` and `http://localhost:8070/.well-known/oauth-protected-resource/mcp`. Connect clients to `http://localhost:8070/mcp`. Use OAuth with PKCE or an existing API key via `x-api-key` or Bearer.
 
 See [OAuth client setup](../../apps/documentation/docs/developers/api-and-mcp.md) and [deployment configuration](../../apps/documentation/docs/self-hosting/configuration.md). Build the Dockerfile with the repository root as the build context.
+
+For Railway, verify the **active deployment** starts `node --optimize-for-size services/mcp/build/src/server.js` directly. A skipped deployment can leave an older pnpm/Turbo process tree running. Compare idle memory before and after an authenticated `tools/list` request: the first authorized request loads the MCP SDK and tool schemas, which stay cached for subsequent requests.

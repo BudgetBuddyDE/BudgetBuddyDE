@@ -225,6 +225,7 @@ describe('MCP SDK tool contracts', () => {
     it('sends authenticated SDK requests and preserves public response data', async () => {
       send.mockImplementation(async () => Response.json(response(test.data)));
       const tools = ['alice', 'bob'].map(owner => register(owner).get(test.name)!);
+      expect(tools[0].config.inputSchema).toBe(tools[1].config.inputSchema);
       const results = await Promise.all(
         tools.map(tool => tool.callback(inputSchema(tool).parse(test.input) as Record<string, unknown>, {})),
       );

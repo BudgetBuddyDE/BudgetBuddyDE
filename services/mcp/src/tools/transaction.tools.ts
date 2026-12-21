@@ -8,18 +8,26 @@ const McpTransactionPayload = CreateOrUpdateTransactionPayload.omit({processedAt
   processedAt: z.iso.datetime().describe('Transaction date as an ISO 8601 string'),
 });
 
+const listTransactionsInput = z.object({
+  from: z.number().optional().describe('Offset for pagination'),
+  to: z.number().optional().describe('Limit for pagination'),
+  search: z.string().optional().describe('Search term'),
+  $dateFrom: z.string().optional().describe('ISO date string – filter transactions on or after this date'),
+  $dateTo: z.string().optional().describe('ISO date string – filter transactions on or before this date'),
+});
+const idInput = z.object({
+  id: Transaction.shape.id.describe('Transaction UUID'),
+});
+const updateInput = McpTransactionPayload.partial().extend({
+  id: Transaction.shape.id.describe('Transaction UUID'),
+});
+
 export function registerTransactionTools(server: McpServer, {api, request}: ToolContext): void {
   server.registerTool(
     'list_transactions',
     {
       description: 'List transactions for the authenticated user (paginated, filterable)',
-      inputSchema: {
-        from: z.number().optional().describe('Offset for pagination'),
-        to: z.number().optional().describe('Limit for pagination'),
-        search: z.string().optional().describe('Search term'),
-        $dateFrom: z.string().optional().describe('ISO date string – filter transactions on or after this date'),
-        $dateTo: z.string().optional().describe('ISO date string – filter transactions on or before this date'),
-      },
+      inputSchema: listTransactionsInput,
     },
     async ({$dateFrom, $dateTo, ...rest}, _extra) => {
       const query = {...rest, $dateFrom, $dateTo};
@@ -32,9 +40,7 @@ export function registerTransactionTools(server: McpServer, {api, request}: Tool
     'get_transaction',
     {
       description: 'Get a single transaction by ID',
-      inputSchema: {
-        id: Transaction.shape.id.describe('Transaction UUID'),
-      },
+      inputSchema: idInput,
     },
     async ({id}, _extra) => {
       return callTool('get_transaction', () => api.backend.transaction.getById(id, request));
@@ -56,9 +62,7 @@ export function registerTransactionTools(server: McpServer, {api, request}: Tool
     'update_transaction',
     {
       description: 'Update an existing transaction',
-      inputSchema: McpTransactionPayload.partial().extend({
-        id: Transaction.shape.id.describe('Transaction UUID'),
-      }),
+      inputSchema: updateInput,
     },
     async ({id, ...payload}, _extra) => {
       return callTool('update_transaction', () => api.backend.transaction.updateById(id, payload, request));
@@ -69,9 +73,7 @@ export function registerTransactionTools(server: McpServer, {api, request}: Tool
     'delete_transaction',
     {
       description: 'Delete a transaction by ID',
-      inputSchema: {
-        id: Transaction.shape.id.describe('Transaction UUID'),
-      },
+      inputSchema: idInput,
     },
     async ({id}, _extra) => {
       return callTool('delete_transaction', () => api.backend.transaction.deleteById(id, request));
