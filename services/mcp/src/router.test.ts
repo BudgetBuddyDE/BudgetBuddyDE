@@ -77,6 +77,9 @@ async function start() {
   app.use(cors({origin: mocks.config.trustedOrigins}));
   app.use('/mcp', await createMcpRouter());
   app.get('/api/domain', (_req, res) => res.json({domain: true}));
+  await listen(app);
+}
+async function listen(app: express.Express) {
   server = app.listen(0);
   await new Promise<void>(resolve => server.once('listening', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -99,6 +102,23 @@ async function result(response: Response) {
   const text = await response.text();
   return JSON.parse(text.startsWith('event:') ? text.split('data: ')[1].trim() : text);
 }
+
+it.each(['/health', '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp'])(
+  'correlates public requests to %s without logging query parameters',
+  async path => {
+    await listen(await createApp());
+    const response = await fetch(`${base}${path}?token=private`, {headers: {'X-Request-Id': 'public-test'}});
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-request-id')).toBe('public-test');
+    expect(mocks.logger.info).toHaveBeenCalledExactlyOnceWith('Request completed', {
+      method: 'GET',
+      responseCode: 200,
+      durationMs: expect.any(Number),
+      requestId: 'public-test',
+      ...(path === '/health' && {route: '/health'}),
+    });
+  },
+);
 
 it.each([
   ['delete_transaction', {}],

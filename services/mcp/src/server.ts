@@ -1,13 +1,12 @@
 import './instrumentation';
-import {AsyncLocalStorage} from 'node:async_hooks';
 import {mcpScopes} from '@budgetbuddyde/api';
 import {stopTelemetry} from '@budgetbuddyde/logger/instrumentation';
-import {requestScope} from '@budgetbuddyde/logger/node';
 import cors from 'cors';
 import express from 'express';
 import {config} from './config';
 import {closeRedis, connectRedis, getRedisClient} from './db/redis';
 import {logger} from './lib/logger';
+import {logRequest} from './middleware/logRequest.middleware';
 import {closeMcpServers, createMcpRouter, validateMcpOrigin} from './router';
 
 export async function createApp() {
@@ -15,6 +14,7 @@ export async function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
+  app.use(logRequest);
   app.get('/health', (_req, res) => {
     const healthy = !config.redis.url || getRedisClient().status === 'ready';
     res.status(healthy ? 200 : 503).json({status: healthy ? 'ok' : 'degraded'});
@@ -30,25 +30,6 @@ export async function createApp() {
         bearer_methods_supported: ['header'],
       });
     },
-  );
-  app.use('/mcp', (req, res, next) =>
-    requestScope(() => {
-      const start = performance.now();
-      let done = false;
-      const finish = AsyncLocalStorage.bind((aborted: boolean) => {
-        if (done) return;
-        done = true;
-        logger[aborted || res.statusCode >= 400 ? 'warn' : 'info'](aborted ? 'MCP aborted' : 'MCP completed', {
-          route: '/mcp',
-          method: req.method,
-          responseCode: aborted ? 499 : res.statusCode,
-          durationMs: performance.now() - start,
-        });
-      });
-      res.once('finish', () => finish(false));
-      res.once('close', () => finish(true));
-      next();
-    }),
   );
   app.use(
     '/mcp',
