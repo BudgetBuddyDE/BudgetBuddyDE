@@ -107,6 +107,18 @@ jobs:
         params: {state: pending}
       - task: build
         file: repository/ci/tasks/build.task.yaml
+  - name: apply-iac
+    public: false
+    serial_groups: [release]
+    plan:
+      - get: repository
+        trigger: true
+        passed: [build]
+      - task: apply-iac
+        file: repository/ci/tasks/railway-config.task.yaml
+        params:
+          ACTION: apply
+          RAILWAY_TOKEN: ((railway.bb-prod))
   - name: pr-checks
     public: true
     on_failure:
@@ -130,6 +142,13 @@ jobs:
         file: repository/ci/tasks/build.task.yaml
         input_mapping:
           repository: pull-request
+      - task: validate-iac
+        file: repository/ci/tasks/railway-config.task.yaml
+        input_mapping:
+          repository: pull-request
+        params:
+          ACTION: validate
+          RAILWAY_TOKEN: ((railway.bb-prod))
       - put: pull-request
         params: {path: pull-request, status: success}
   - name: auto-merge-dependabot
