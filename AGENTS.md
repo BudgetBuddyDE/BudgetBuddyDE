@@ -89,7 +89,7 @@ For local services, use `docker compose up -d` for PostgreSQL, Redis, and the Dr
 - `services/backend/src/router/index.ts`: domain router mounts.
 - `vitest.config.ts` and workspace `vitest.config.*`: shared and workspace test settings.
 - Root `vite.config.ts` defines Vite+ lint, format and staged-file tooling; `vite.shared.ts` contains shared Vitest settings.
-- `ci/general.pipeline.yml` and `ci/tasks/*.task.yml`: current Concourse main/PR verification and weekly dependency updates, using Node.js 24.21.0; `ci/database.pipeline.yml` handles database backups and migrations independently. See `ci/README.md`. The app pipeline does not version, tag, or publish packages/images.
+- `ci/pipeline.yaml`, `ci/vars.yaml` and `ci/tasks/*.task.yaml`: Concourse runs `set-self` before `build` and `apply-iac` on `main`. PR checks, dependency updates, database backups and migrations have independent triggers. See `ci/README.md` for setup and validation.
 - `.vite-hooks/pre-commit`: `vp staged` and pre-commit typecheck; manage the dispatcher with `vp hooks`.
 
 ## Runtime/Tooling Preferences

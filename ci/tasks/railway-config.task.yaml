@@ -31,12 +31,21 @@ run:
         exit 1
       fi
       : "${RAILWAY_TOKEN:?RAILWAY_TOKEN has not been set}"
+      railway_token=$RAILWAY_TOKEN
+      unset RAILWAY_TOKEN
       vp --version
       node --version
       pnpm --version
       test "$(node --version)" = "v$(cat .node-version)"
       test "$(pnpm --version)" = "$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '')")"
       vp install --frozen-lockfile
-      npm install --global @railway/cli@5.91.2
-      railway config plan --out /tmp/railway-plan.json --yes
+
+      railway() {
+        pnpm dlx @railway/cli@5.91.2 "$@"
+      }
+      railway --version
+
+      export RAILWAY_TOKEN="$railway_token"
+
+      railway config plan --out /tmp/railway-plan.json
       railway config apply --plan /tmp/railway-plan.json --yes

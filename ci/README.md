@@ -8,11 +8,34 @@ to download the pinned tools and dependencies. Both jobs type-check
 `.railway/railway.ts` locally. Pull requests do not receive a Railway token or
 run a live infrastructure plan.
 
+## Automatic pipeline updates
+
+After the merge, use a clean checkout of the latest `main` and run the local
+validation below. Confirm the existing pipeline name before setting it once:
+
+```sh
+fly -t ci pipelines --team budgetbuddyde
+read -r -p 'Existing pipeline name: ' PIPELINE
+fly -t ci set-pipeline --team budgetbuddyde -p "$PIPELINE" -c ci/pipeline.yaml -l ci/vars.yaml
+```
+
+Review the diff and cancel if Fly proposes creating a pipeline. From then on,
+`set-self` loads both files from the same `main` revision using `set_pipeline: self`.
+Only revisions that pass `set-self` can reach `build` and then `apply-iac`.
+Pull request checkouts never supply the pipeline configuration.
+
+If Concourse rejects an update, the previous configuration stays active. Check
+the `set-self` log, validate the fix and merge it to `main`. If an accepted
+change breaks the trigger, repeat the manual setup from corrected `main`.
+See the [operations guide](../apps/documentation/docs/ci/operating.md).
+
 ## Other jobs
 
-After a successful `build` on the configured branch, `apply-iac` installs the
-pinned Railway CLI, saves a plan, and applies exactly that plan. Only this job
-receives the production Railway token. Destructive changes such as deleting
+After a successful `build` on the configured branch, `apply-iac` runs the pinned
+Railway CLI through `pnpm dlx`, saves a plan, and applies exactly that plan. Only
+this job receives the production Railway token. pnpm runs the CLI's postinstall
+script automatically. If setup fails, check the pnpm version, download output
+and `railway --version` in the task log. Destructive changes such as deleting
 services or variables are rejected by the non-interactive apply and must be run
 manually with `--confirm-destructive`.
 
@@ -33,10 +56,12 @@ Load `ci/vars.yaml` when configuring the pipeline. Supply `github.private_key`,
 `s3-db-backup` credentials and bucket settings through the credential manager.
 Never commit secrets. No package or container publishing is configured.
 
-When rolling out this change, pause pull-request checks if the former
-credentialed validation is active, then reload the pipeline before resuming
-them. The apply task rejects the former validation mode, but updating the
-repository does not change an already running job.
+The apply task rejects the former validation mode once the updated task
+definition is trusted. Updating the repository does not change an already
+running job, and the old job still runs PR-controlled task files. If the active
+pipeline still runs credentialed PR validation, pause `pr-checks` and review
+in-flight jobs before resuming them. After the merge, check that `set-self`
+removed the Railway token from `pr-checks`.
 
 Local verification:
 
