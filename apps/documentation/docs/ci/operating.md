@@ -1,87 +1,60 @@
 ---
 title: Operating
-description: Configure the current pipelines and trigger jobs with fly.
+description: Install, verify and recover the self-updating Concourse pipeline.
 icon: Terminal
 ---
 
-Run commands from the repository root. Use a `fly` CLI matching the Concourse deployment and an account with access to the `budgetbuddyde` team.
+Run these Bash commands from the repository root with a `fly` CLI matching the Concourse server. Keep [credentials](/ci/architecture#secret-inventory) in Vault. The Git identity needs write access for dependency updates.
 
-## Login
+## One-time setup
+
+After the merge, use a clean checkout of the latest `main`. The existing pipeline needs one manual update to install `set-self`.
 
 ```bash
+fly validate-pipeline -c ci/pipeline.yaml -l ci/vars.yaml --strict
 fly -t ci login -c https://ci.tklein.it -n budgetbuddyde
+fly -t ci pipelines --team budgetbuddyde
 ```
 
-The alias `ci` is used throughout this page. If the team does not exist, ask an administrator to create it. Supply secrets through Vault, not committed files or `-v` arguments.
-
-## Project pipeline
-
-Validate locally before setting the pipeline:
+Identify the existing pipeline in the team listing. Stop if the name is unclear. Inspect the current configuration before applying the update:
 
 ```bash
-fly validate-pipeline -c ci/general.pipeline.yml -l ci/vars.yml --strict
-fly -t ci set-pipeline --team budgetbuddyde -p general -c ci/general.pipeline.yml -l ci/vars.yml
-fly -t ci unpause-pipeline --team budgetbuddyde -p general
+read -r -p 'Existing pipeline name: ' PIPELINE
+fly -t ci get-pipeline --team budgetbuddyde -p "$PIPELINE"
 ```
 
-`ci/vars.yml` provides `repo.owner`, `repo.name`, `repo.pr.branch`, `git.name` and `git.email`. Review those values before applying. The pipeline checks pushes to `main`; `repo.pr.branch` controls the PR target branch, not the main Git resource.
-
-Provision `github.private_key` with repository write access and `github.pat` with repository/PR visibility and status-write permissions. Branch protection must allow the dependency-update identity to push.
-
-The project pipeline includes backend, authentication, MCP, webapp, documentation, shared packages, and examples through the root workspace commands. Do not create separate per-workspace release pipelines for this workflow. It does not version or publish anything.
-
-## Database pipeline
-
-The database pipeline uses the shared repository settings in `ci/vars.yml`:
+Confirm that it contains the expected build, Railway and database jobs. Review the proposed diff and cancel if Fly proposes a new pipeline: duplicate jobs could affect production.
 
 ```bash
-fly validate-pipeline -c ci/database.pipeline.yml -l ci/vars.yml --strict
-fly -t ci set-pipeline --team budgetbuddyde -p manage-database -c ci/database.pipeline.yml -l ci/vars.yml
-fly -t ci unpause-pipeline --team budgetbuddyde -p manage-database
+fly -t ci set-pipeline --team budgetbuddyde -p "$PIPELINE" -c ci/pipeline.yaml -l ci/vars.yaml
 ```
 
-Before enabling it, provision the [database credentials](/ci/architecture#secret-inventory), including the production URL used for backups and migrations. Migration source is filtered to `packages/db/**`, and the task builds database dependencies through Turborepo before applying migrations.
+Check that the pipeline is active and `set-self` appears in the `build` group. Respect any maintenance pause.
 
-Production migration is manual and gated on a successful test migration:
+## Verify automatic updates
+
+Validate changes locally with the strict command above before merging. Keep `repository.branch` on `main`. The PR target is configured separately via `pull-request.target-branch`.
+
+After a merge, inspect the `set-self` log and the resulting configuration with `get-pipeline`. Check that the expected YAML and static variable changes took effect. Compare the `repository` revision across `set-self`, `build` and `apply-iac`. With no further pushes, the update should not retrigger itself.
+
+## Recovery
+
+If Concourse rejects the configuration, the previous pipeline stays active. The failed revision cannot reach `build` or `apply-iac`. Inspect the `set-self` log, correct the files, validate and merge the fix to `main`. The next detected revision retries the update.
+
+If an accepted configuration disables self-updates, restore the working configuration on `main` and repeat the one-time setup against the same pipeline. Check the branch, trigger and pause state before resuming scheduling.
+
+## Manual runs
+
+Use the verified `PIPELINE` name from setup. Run only the intended command. Dependency updates can push to `main`; backups read production and write to S3.
 
 ```bash
-fly -t ci trigger-job --team budgetbuddyde -j manage-database/update-prod-database --watch
+fly -t ci trigger-job --team budgetbuddyde -j "$PIPELINE/build" --watch
+fly -t ci trigger-job --team budgetbuddyde -j "$PIPELINE/update-dependencies" --watch
+fly -t ci trigger-job --team budgetbuddyde -j "$PIPELINE/database-backup" --watch
 ```
 
-Inspect the selected repository version and test result before applying production migrations. Backups run daily; changes to migration files automatically trigger the test job.
-
-## Manual runs and maintenance
+Before a production migration, confirm the selected database revision, its successful test migration and the target database:
 
 ```bash
-fly -t ci trigger-job --team budgetbuddyde -j general/validate-build --watch
-fly -t ci trigger-job --team budgetbuddyde -j general/update-dependencies --watch
-fly -t ci trigger-job --team budgetbuddyde -j manage-database/database-backup --watch
+fly -t ci trigger-job --team budgetbuddyde -j "$PIPELINE/update-prod-database" --watch
 ```
-
-Dependency updates run automatically every 168 hours and are serialized. Unresolved audit findings or failures in `pnpm run ci` prevent the push. Concurrent external main changes can reject a push; the workflow does not force-push or rebase validated changes.
-
-Useful management commands:
-
-| Command                                                         | Purpose                                                           |
-| --------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `fly -t ci get-pipeline --team budgetbuddyde -p general`        | Inspect the configured pipeline                                   |
-| `fly -t ci pause-pipeline --team budgetbuddyde -p <pipeline>`   | Stop automatic scheduling for a pipeline                          |
-| `fly -t ci unpause-pipeline --team budgetbuddyde -p <pipeline>` | Enable scheduling                                                 |
-| `fly -t ci destroy-pipeline --team budgetbuddyde -p <pipeline>` | Remove a live pipeline after explicitly confirming it is obsolete |
-
-Setting an existing pipeline updates its configuration. Renamed/removed jobs are not equivalent to retaining their previous build history under new names. Pause obsolete workspace/release pipelines and check their responsibilities before removing them. Deleting YAML files does not remove live pipelines, published artifacts, Git tags, or S3 objects.
-
-## Deploy keys
-
-Generate a key if needed:
-
-```bash
-ssh-keygen -t ed25519 -C "ci@tklein.it"
-```
-
-Register the public key with write access for dependency updates and store the private key in Vault as `github.private_key`. A read-only key is sufficient only for workflows that never push.
-
-## Related pages
-
-- [Architecture](/ci/architecture)
-- [Pipelines](/ci/pipelines)

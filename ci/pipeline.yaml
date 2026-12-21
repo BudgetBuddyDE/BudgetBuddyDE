@@ -4,6 +4,7 @@ groups:
       - '*'
   - name: build
     jobs:
+      - set-self
       - build
   - name: pull-request
     jobs:
@@ -79,6 +80,15 @@ resources:
     source:
       interval: ((dependency-update.interval))
 jobs:
+  - name: set-self
+    serial: true
+    plan:
+      - get: repository
+        trigger: true
+      - set_pipeline: self
+        file: repository/ci/pipeline.yaml
+        var_files:
+          - repository/ci/vars.yaml
   - name: build
     public: true
     serial_groups: [release]
@@ -99,9 +109,9 @@ jobs:
       inputs: [repository]
       params: {state: abort}
     plan:
-      - in_parallel:
-          - get: repository
-            trigger: true
+      - get: repository
+        trigger: true
+        passed: [set-self]
       - put: gh-commit-status
         inputs: [repository]
         params: {state: pending}

@@ -8,6 +8,27 @@ to download the pinned tools and dependencies. Pull requests also validate
 `.railway/railway.ts` with a read-only `railway config plan` against the
 configured Railway environment.
 
+## Automatic pipeline updates
+
+After the merge, use a clean checkout of the latest `main` and run the local
+validation below. Confirm the existing pipeline name before setting it once:
+
+```sh
+fly -t ci pipelines --team budgetbuddyde
+read -r -p 'Existing pipeline name: ' PIPELINE
+fly -t ci set-pipeline --team budgetbuddyde -p "$PIPELINE" -c ci/pipeline.yaml -l ci/vars.yaml
+```
+
+Review the diff and cancel if Fly proposes creating a pipeline. From then on,
+`set-self` loads both files from the same `main` revision using `set_pipeline: self`.
+Only revisions that pass `set-self` can reach `build` and then `apply-iac`.
+Pull request checkouts never supply the pipeline configuration.
+
+If Concourse rejects an update, the previous configuration stays active. Check
+the `set-self` log, validate the fix and merge it to `main`. If an accepted
+change breaks the trigger, repeat the manual setup from corrected `main`.
+See the [operations guide](../apps/documentation/docs/ci/operating.md).
+
 ## Other jobs
 
 After a successful `build` on the configured branch, `apply-iac` installs the
