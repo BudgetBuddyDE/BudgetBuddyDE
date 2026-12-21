@@ -1,4 +1,3 @@
-import {createMcpProtectedRequestHandler} from '@better-auth/mcp';
 import {Api, BackendError} from '@budgetbuddyde/api';
 import {identify} from '@budgetbuddyde/logger/node';
 import type {RequestHandler} from 'express';
@@ -6,16 +5,6 @@ import {config} from './config';
 
 export const api = new Api(config.backend);
 const metadata = new URL('/.well-known/oauth-protected-resource/mcp', config.resource).href;
-const validate = createMcpProtectedRequestHandler(
-  {
-    issuer: config.issuer,
-    audience: config.resource,
-    jwksUrl: config.backend + '/api/auth/jwks',
-    requiredScopes: ['mcp:tools'],
-    jwtVerifyOptions: {typ: 'at+jwt', requiredClaims: ['azp', 'sub', 'exp']},
-  },
-  () => new Response(null, {status: 204}),
-);
 
 export const authenticate: RequestHandler = async (req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -31,6 +20,7 @@ export const authenticate: RequestHandler = async (req, res, next) => {
   const oauth = !key && (credential.includes('.') || match?.[1].toLowerCase() === 'dpop');
   try {
     if (oauth) {
+      const {validate} = await import('./oauth');
       const headers = new Headers({authorization: header});
       const proof = req.get('dpop');
       if (proof) headers.set('dpop', proof);

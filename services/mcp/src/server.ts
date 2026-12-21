@@ -1,7 +1,7 @@
-import './instrumentation';
+// oxlint-disable-next-line import-order/order -- install telemetry before loading instrumented modules
+import {stopTelemetry} from './instrumentation';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {mcpScopes} from '@budgetbuddyde/api';
-import {stopTelemetry} from '@budgetbuddyde/logger/instrumentation';
 import {requestScope} from '@budgetbuddyde/logger/node';
 import cors from 'cors';
 import express from 'express';
@@ -69,7 +69,7 @@ async function startServer() {
     await closeMcpServers();
     server.closeAllConnections();
     closeRedis();
-    await stopTelemetry();
+    await stopTelemetry?.();
   };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
@@ -82,6 +82,6 @@ if (require.main === module) {
       error instanceof DOMException && error.name === 'TimeoutError' ? 'MCP startup timed out' : 'MCP startup failed',
     );
     closeRedis();
-    await stopTelemetry();
+    await stopTelemetry?.();
   });
 }

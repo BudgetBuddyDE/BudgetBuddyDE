@@ -37,7 +37,8 @@ function workspace(name: 'backend' | 'mcp' | 'webapp') {
     },
     deploy: {
       ...singleReplica,
-      startCommand: 'pnpm ' + filter + ' start',
+      startCommand:
+        name === 'mcp' ? 'node --optimize-for-size services/mcp/build/src/server.js' : 'pnpm ' + filter + ' start',
       healthcheckPath: webapp ? '/api/health' : '/health',
       healthcheckTimeout: 15,
       sleepApplication: false,

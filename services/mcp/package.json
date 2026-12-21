@@ -3,9 +3,9 @@
   "version": "0.5.1",
   "main": "build/src/server.js",
   "scripts": {
-    "start": "node ./build/src/server.js",
+    "start": "node --optimize-for-size ./build/src/server.js",
     "dev": "tsx watch src/server.ts",
-    "build": "pnpm exec rimraf build && pnpm exec tsc",
+    "build": "pnpm exec rimraf build && pnpm exec tsc && node bundle-oauth.mjs",
     "pretest": "pnpm run check",
     "test": "vp test run --coverage",
     "check": "pnpm run format:check && pnpm run lint:check",
