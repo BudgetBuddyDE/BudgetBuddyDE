@@ -152,13 +152,6 @@ jobs:
         file: repository/ci/tasks/build.task.yaml
         input_mapping:
           repository: pull-request
-      - task: validate-iac
-        file: repository/ci/tasks/railway-config.task.yaml
-        input_mapping:
-          repository: pull-request
-        params:
-          ACTION: validate
-          RAILWAY_TOKEN: ((railway.bb-prod))
       - put: pull-request
         params: {path: pull-request, status: success}
   - name: auto-merge-dependabot

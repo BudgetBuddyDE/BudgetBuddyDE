@@ -14,7 +14,7 @@ inputs:
 params:
   CI: 'true'
   FORCE_COLOR: 1
-  ACTION: validate
+  ACTION: ''
   RAILWAY_TOKEN: ''
 
 run:
@@ -25,7 +25,11 @@ run:
   args:
     - -ec
     - |
-      : "${ACTION:?ACTION has not been set}"
+      # Fail closed if an older pipeline still invokes this task with ACTION=validate.
+      if [ "$ACTION" != apply ]; then
+        echo "This task only supports ACTION=apply from the trusted branch job." >&2
+        exit 1
+      fi
       : "${RAILWAY_TOKEN:?RAILWAY_TOKEN has not been set}"
       railway_token=$RAILWAY_TOKEN
       unset RAILWAY_TOKEN
@@ -42,16 +46,6 @@ run:
       railway --version
 
       export RAILWAY_TOKEN="$railway_token"
-      case "$ACTION" in
-        validate)
-          railway config plan
-          ;;
-        apply)
-          railway config plan --out /tmp/railway-plan.json
-          railway config apply --plan /tmp/railway-plan.json --yes
-          ;;
-        *)
-          echo "Unsupported ACTION: $ACTION" >&2
-          exit 1
-          ;;
-      esac
+
+      railway config plan --out /tmp/railway-plan.json
+      railway config apply --plan /tmp/railway-plan.json --yes

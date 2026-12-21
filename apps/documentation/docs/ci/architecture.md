@@ -21,7 +21,7 @@ A dotted reference selects a field: `((github.private_key))` reads `private_key`
 | `s3-db-backup.bucket`, `region`, `access_key_id`, `access_key_secret` | Database backup uploads                                                            |
 | `database.test-database-url`                                          | Test migrations                                                                    |
 | `database.prod-database-url`                                          | Production migrations and backups                                                  |
-| `railway.bb-prod`                                                     | Railway plan and apply                                                             |
+| `railway.bb-prod`                                                     | `apply-iac` Railway plan and apply only                                            |
 
 The project pipeline does not use `s3-versions`, `npm_token`, Docker registry credentials, or Discord notifications. Existing credentials/data for historical release pipelines are not deleted by changing the repository.
 

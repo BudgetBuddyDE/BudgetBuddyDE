@@ -4,9 +4,9 @@
 requests: Node and pnpm versions are checked against the repository pins, then
 `vp install --frozen-lockfile` and `pnpm run ci` run in the pinned Vite+ image.
 Turborepo builds workspace dependencies in order. Workers need network access
-to download the pinned tools and dependencies. Pull requests also validate
-`.railway/railway.ts` with a read-only `railway config plan` against the
-configured Railway environment.
+to download the pinned tools and dependencies. Both jobs type-check
+`.railway/railway.ts` locally. Pull requests do not receive a Railway token or
+run a live infrastructure plan.
 
 ## Automatic pipeline updates
 
@@ -31,13 +31,11 @@ See the [operations guide](../apps/documentation/docs/ci/operating.md).
 
 ## Other jobs
 
-Both `validate-iac` and `apply-iac` run the pinned Railway CLI through `pnpm dlx`,
-so the CLI needs no global installation or manual `PATH` setup. pnpm runs the
-CLI's postinstall script automatically. If setup fails, check the pnpm version,
-download output and `railway --version` in the task log.
-
-After a successful `build` on the configured branch, `apply-iac` saves a plan
-and applies exactly that plan. Destructive changes such as deleting
+After a successful `build` on the configured branch, `apply-iac` runs the pinned
+Railway CLI through `pnpm dlx`, saves a plan, and applies exactly that plan. Only
+this job receives the production Railway token. pnpm runs the CLI's postinstall
+script automatically. If setup fails, check the pnpm version, download output
+and `railway --version` in the task log. Destructive changes such as deleting
 services or variables are rejected by the non-interactive apply and must be run
 manually with `--confirm-destructive`.
 
@@ -58,12 +56,22 @@ Load `ci/vars.yaml` when configuring the pipeline. Supply `github.private_key`,
 `s3-db-backup` credentials and bucket settings through the credential manager.
 Never commit secrets. No package or container publishing is configured.
 
+The apply task rejects the former validation mode once the updated task
+definition is trusted. Updating the repository does not change an already
+running job, and the old job still runs PR-controlled task files. If the active
+pipeline still runs credentialed PR validation, pause `pr-checks` and review
+in-flight jobs before resuming them. After the merge, check that `set-self`
+removed the Railway token from `pr-checks`.
+
 Local verification:
 
 ```sh
 fly validate-pipeline -c ci/pipeline.yaml -l ci/vars.yaml --strict
+pnpm exec tsc --noEmit --strict --skipLibCheck \
+  --target es2023 --module esnext --moduleResolution bundler .railway/railway.ts
 pnpm run ci
 ```
 
-Pipeline validation does not execute jobs. Do not run migration, backup, update,
-or auto-merge jobs merely to validate the pipeline: they have remote side effects.
+Pipeline validation does not execute jobs. Do not run IaC apply, migration,
+backup, update, or auto-merge jobs merely to validate the pipeline: they have
+remote side effects.
