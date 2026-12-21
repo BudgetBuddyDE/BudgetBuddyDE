@@ -26,13 +26,13 @@ const mocks = vi.hoisted(() => ({
   redisCall: vi.fn(),
   connectRedis: vi.fn(),
   exchange: vi.fn(),
-  logger: {info: vi.fn(), error: vi.fn(), child: () => undefined},
+  logger: {info: vi.fn(), warn: vi.fn(), error: vi.fn(), child: vi.fn().mockReturnThis()},
 }));
 vi.mock('./instrumentation', () => ({}));
-vi.mock('./config', () => ({
+vi.mock('./config', () => ({config: mocks.config}));
+vi.mock('./lib/logger', () => ({logger: mocks.logger}));
+vi.mock('./db/redis', () => ({
   connectRedis: mocks.connectRedis,
-  config: mocks.config,
-  logger: mocks.logger,
   getRedisClient: () => ({call: mocks.redisCall}),
 }));
 vi.mock('./tools', () => ({

@@ -5,7 +5,9 @@ import {stopTelemetry} from '@budgetbuddyde/logger/instrumentation';
 import {requestScope} from '@budgetbuddyde/logger/node';
 import cors from 'cors';
 import express from 'express';
-import {config, logger, getRedisClient, connectRedis, closeRedis} from './config';
+import {config} from './config';
+import {closeRedis, connectRedis, getRedisClient} from './db/redis';
+import {logger} from './lib/logger';
 import {closeMcpServers, createMcpRouter, validateMcpOrigin} from './router';
 
 export async function createApp() {

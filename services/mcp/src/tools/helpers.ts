@@ -3,7 +3,9 @@ import {type Api, BackendError, type TResult} from '@budgetbuddyde/api';
 import {operation as span} from '@budgetbuddyde/logger/node';
 import type {CallToolResult} from '@modelcontextprotocol/sdk/types.js';
 import {ZodError} from 'zod';
-import {logger} from '../config';
+import {logger} from '../lib/logger';
+
+const toolLogger = logger.child({module: 'mcp.tools'});
 
 export interface ToolContext {
   api: Api;
@@ -15,10 +17,10 @@ export async function callTool<T>(name: string, operation: () => Promise<TResult
     try {
       const [data, error] = await operation();
       if (error) throw error;
-      logger.info('Tool completed', {tool: name});
+      toolLogger.info('Tool completed', {tool: name});
       return {content: [{type: 'text', text: JSON.stringify(data, null, 2)}]};
     } catch (error) {
-      logger.warn('Tool failed', {tool: name});
+      toolLogger.warn('Tool failed', {tool: name});
       const status =
         error instanceof BackendError
           ? error.statusCode

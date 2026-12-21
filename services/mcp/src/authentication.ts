@@ -3,7 +3,9 @@ import {Api, BackendError} from '@budgetbuddyde/api';
 import {identify} from '@budgetbuddyde/logger/node';
 import type {RequestHandler} from 'express';
 import {config} from './config';
+import {logger} from './lib/logger';
 
+const authLogger = logger.child({module: 'auth'});
 export const api = new Api(config.backend);
 const metadata = new URL('/.well-known/oauth-protected-resource/mcp', config.resource).href;
 const validate = createMcpProtectedRequestHandler(
@@ -58,7 +60,10 @@ export const authenticate: RequestHandler = async (req, res, next) => {
     if (status === 401 || status === 403)
       res.set('WWW-Authenticate', challenge).status(401).json({error: 'Unauthorized'});
     else if (status === 429) res.status(429).json({error: 'Too many requests. Please try again later.'});
-    else res.status(503).json({error: 'Authentication failed'});
+    else {
+      authLogger.error('Authentication service unavailable');
+      res.status(503).json({error: 'Authentication failed'});
+    }
   }
 };
 
