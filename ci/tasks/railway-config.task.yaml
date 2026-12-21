@@ -44,10 +44,10 @@ run:
       export RAILWAY_TOKEN="$railway_token"
       case "$ACTION" in
         validate)
-          railway config plan --yes
+          railway config plan
           ;;
         apply)
-          railway config plan --out /tmp/railway-plan.json --yes
+          railway config plan --out /tmp/railway-plan.json
           railway config apply --plan /tmp/railway-plan.json --yes
           ;;
         *)
