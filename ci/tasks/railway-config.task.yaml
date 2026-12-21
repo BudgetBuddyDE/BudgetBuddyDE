@@ -27,19 +27,31 @@ run:
     - |
       : "${ACTION:?ACTION has not been set}"
       : "${RAILWAY_TOKEN:?RAILWAY_TOKEN has not been set}"
+      railway_token=$RAILWAY_TOKEN
+      unset RAILWAY_TOKEN
       vp --version
       node --version
       pnpm --version
       test "$(node --version)" = "v$(cat .node-version)"
       test "$(pnpm --version)" = "$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '')")"
       vp install --frozen-lockfile
-      npm install --global @railway/cli@5.91.2
-      if [ "$ACTION" = validate ]; then
-        railway config plan --yes
-      elif [ "$ACTION" = apply ]; then
-        railway config plan --out /tmp/railway-plan.json --yes
-        railway config apply --plan /tmp/railway-plan.json --yes
-      else
-        echo "Unsupported ACTION: $ACTION" >&2
-        exit 1
-      fi
+
+      railway() {
+        pnpm dlx @railway/cli@5.91.2 "$@"
+      }
+      railway --version
+
+      export RAILWAY_TOKEN="$railway_token"
+      case "$ACTION" in
+        validate)
+          railway config plan --yes
+          ;;
+        apply)
+          railway config plan --out /tmp/railway-plan.json --yes
+          railway config apply --plan /tmp/railway-plan.json --yes
+          ;;
+        *)
+          echo "Unsupported ACTION: $ACTION" >&2
+          exit 1
+          ;;
+      esac
