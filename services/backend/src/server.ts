@@ -1,6 +1,5 @@
-import './instrumentation';
+import 'dotenv/config';
 import type {Server} from 'node:http';
-import {stopTelemetry} from '@budgetbuddyde/logger/instrumentation';
 import {toNodeHandler} from 'better-auth/node';
 import cors from 'cors';
 import express, {type Express, type Request, type Response} from 'express';
@@ -201,7 +200,7 @@ export function createApp(): Express {
 
 let scheduledJob: ReturnType<typeof cron.schedule> | undefined;
 
-async function stopServer(server: Server, signal: NodeJS.Signals): Promise<void> {
+async function stopServer(server: Server, signal: NodeJS.Signals, stopTelemetry?: () => Promise<void>): Promise<void> {
   logger.info('Received %s, shutting down gracefully', signal);
   scheduledJob?.stop();
   const closed = new Promise<void>(resolve => server.close(() => resolve()));
@@ -209,12 +208,12 @@ async function stopServer(server: Server, signal: NodeJS.Signals): Promise<void>
   await Promise.allSettled([pool.end(), closeRedis()]);
   destroyS3Client();
   logger.info('Shutdown complete');
-  await stopTelemetry();
+  await stopTelemetry?.();
   process.exit(0);
 }
 
 /** Starts the HTTP listener, scheduled jobs, and graceful shutdown handling. */
-export function startServer(): Server {
+export function startServer(stopTelemetry?: () => Promise<void>): Server {
   const app = createApp();
   const server = app.listen(config.port, () => {
     const options = {
@@ -247,7 +246,7 @@ export function startServer(): Server {
   });
 
   const shutdown = (signal: NodeJS.Signals) => {
-    void stopServer(server, signal);
+    void stopServer(server, signal, stopTelemetry);
   };
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);

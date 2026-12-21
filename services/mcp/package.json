@@ -4,6 +4,7 @@
   "main": "build/src/server.js",
   "scripts": {
     "start": "node ./build/src/server.js",
+    "start:instrumentation": "node ./build/src/server.instrumentation.js",
     "dev": "tsx watch src/server.ts",
     "build": "pnpm exec rimraf build && pnpm exec tsc",
     "pretest": "pnpm run check",

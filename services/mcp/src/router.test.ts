@@ -28,7 +28,6 @@ const mocks = vi.hoisted(() => ({
   exchange: vi.fn(),
   logger: {info: vi.fn(), error: vi.fn(), child: () => undefined},
 }));
-vi.mock('./instrumentation', () => ({}));
 vi.mock('./config', () => ({
   connectRedis: mocks.connectRedis,
   config: mocks.config,

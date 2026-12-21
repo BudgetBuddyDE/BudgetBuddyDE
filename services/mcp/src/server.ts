@@ -1,7 +1,6 @@
-import './instrumentation';
+import 'dotenv/config';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {mcpScopes} from '@budgetbuddyde/api';
-import {stopTelemetry} from '@budgetbuddyde/logger/instrumentation';
 import {requestScope} from '@budgetbuddyde/logger/node';
 import cors from 'cors';
 import express from 'express';
@@ -57,7 +56,7 @@ export async function createApp() {
   return app;
 }
 
-async function startServer() {
+async function listen(stopTelemetry?: () => Promise<void>) {
   const timeout = AbortSignal.timeout(15_000);
   const app = await Promise.race([
     createApp(),
@@ -69,19 +68,21 @@ async function startServer() {
     await closeMcpServers();
     server.closeAllConnections();
     closeRedis();
-    await stopTelemetry();
+    await stopTelemetry?.();
   };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
 }
 
-if (require.main === module) {
-  void startServer().catch(async error => {
+export function startServer(stopTelemetry?: () => Promise<void>) {
+  return listen(stopTelemetry).catch(async error => {
     process.exitCode = 1;
     logger.error(
       error instanceof DOMException && error.name === 'TimeoutError' ? 'MCP startup timed out' : 'MCP startup failed',
     );
     closeRedis();
-    await stopTelemetry();
+    await stopTelemetry?.();
   });
 }
+
+if (require.main === module) void startServer();
