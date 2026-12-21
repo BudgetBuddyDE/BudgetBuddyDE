@@ -1,4 +1,5 @@
 import './instrumentation';
+import {once} from 'node:events';
 import {mcpScopes} from '@budgetbuddyde/api';
 import {stopTelemetry} from '@budgetbuddyde/logger/instrumentation';
 import cors from 'cors';
@@ -46,12 +47,25 @@ async function startServer() {
     createApp(),
     new Promise<never>((_, reject) => timeout.addEventListener('abort', () => reject(timeout.reason), {once: true})),
   ]);
-  const server = app.listen(config.port, () => logger.info('MCP listening on port %d', config.port));
-  const stop = async () => {
+  const server = app.listen(config.port);
+  await once(server, 'listening');
+  if (config.rateLimit.enabled) logger.info('Rate limiting is enabled.');
+  else logger.warn('Rate limiting is disabled.');
+  logger.info('MCP service is available');
+  let stopping = false;
+  const stop = async (signal: NodeJS.Signals) => {
+    if (stopping) return;
+    stopping = true;
+    logger.info(
+      signal === 'SIGINT' ? 'Received SIGINT. Shutting down gracefully' : 'Received SIGTERM. Shutting down gracefully',
+    );
+    const closed = once(server, 'close');
     server.close();
     await closeMcpServers();
     server.closeAllConnections();
+    await closed;
     closeRedis();
+    logger.info('Shutdown complete');
     await stopTelemetry();
   };
   process.once('SIGINT', stop);
