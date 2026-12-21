@@ -1,5 +1,3 @@
-import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
-import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import express, {Router, type ErrorRequestHandler, type RequestHandler} from 'express';
 import rateLimit from 'express-rate-limit';
 import RedisStore from 'rate-limit-redis';
@@ -7,7 +5,6 @@ import {api, authenticate, authorizeTool} from './authentication';
 import {config} from './config';
 import {getRedisClient} from './db/redis';
 import {logger} from './lib/logger';
-import {registerAllTools} from './tools';
 
 const mcpLogger = logger.child({module: 'mcp'});
 const activeServers = new Set<() => Promise<void>>();
@@ -59,6 +56,13 @@ export async function createMcpRouter(): Promise<Router> {
   }
   router.use(authenticate, express.json(), authorizeTool);
   router.all('/', async (req, res) => {
+    // Keep the SDK and tool schemas out of health checks and rejected requests.
+    const [{McpServer}, {StreamableHTTPServerTransport}, {registerAllTools}] = await Promise.all([
+      import('@modelcontextprotocol/sdk/server/mcp.js'),
+      import('@modelcontextprotocol/sdk/server/streamableHttp.js'),
+      import('./tools'),
+    ]);
+    if (res.destroyed) return;
     if (stopping) {
       res.status(503).json({error: 'Service unavailable'});
       return;
