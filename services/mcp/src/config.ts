@@ -64,6 +64,7 @@ export function getRedisClient() {
   if (!redis) {
     redis = new Redis(config.redis.url, {
       db: config.redis.database,
+      lazyConnect: true,
       maxRetriesPerRequest: 1,
       enableOfflineQueue: false,
     });
@@ -71,6 +72,15 @@ export function getRedisClient() {
   }
   return redis;
 }
+export async function connectRedis() {
+  if (!config.redis.url) return;
+  const client = getRedisClient();
+  if (client.status === 'ready') return;
+  logger.info('Connecting to Redis');
+  await client.connect();
+  logger.info('Redis connection established');
+}
 export function closeRedis() {
   redis?.disconnect();
+  redis = undefined;
 }
