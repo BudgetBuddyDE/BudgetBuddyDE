@@ -139,6 +139,17 @@ it('prefers x-api-key and challenges unauthenticated callers', async () => {
   const response = await request(rpc('tools/list'), {});
   expect(response.headers.get('www-authenticate')).toContain('/.well-known/oauth-protected-resource/mcp');
 });
+it('rejects invalid OAuth credentials on concurrent first use before exchange', async () => {
+  await start();
+  const responses = await Promise.all(
+    ['Bearer', 'DPoP'].map(scheme => request(rpc('tools/list'), {authorization: `${scheme} invalid.oauth.token`})),
+  );
+  for (const response of responses) {
+    expect(response.status).toBe(401);
+    expect(response.headers.get('www-authenticate')).toContain('invalid_token');
+  }
+  expect(mocks.exchange).not.toHaveBeenCalled();
+});
 it('requires explicit rights for receipts and destructive changes', async () => {
   await start();
   for (const name of ['get_attachment', 'list_transaction_attachments', 'delete_transaction', 'update_budget']) {
