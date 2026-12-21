@@ -9,7 +9,8 @@ The current definitions live directly in `ci/`, with reusable tasks in `ci/tasks
 
 ## What Concourse does
 
-- Validates, tests, and builds all pnpm workspaces when a new commit is detected on `main`.
+- Updates the pipeline from `main` before validating, testing, and building all pnpm workspaces.
+- Applies Railway infrastructure changes after a successful build.
 - Runs the same verification for GitHub pull requests and reports their status.
 - Reports main build statuses to GitHub through Cogito.
 - Updates development dependencies weekly or manually, validates changes, and pushes successful updates to `main`.
@@ -21,10 +22,10 @@ There is currently no automatic versioning, Git tag creation, npm publishing, Do
 ## Documentation
 
 - [Architecture](/ci/architecture) - resources, Git access, and Vault credentials.
-- [Pipelines](/ci/pipelines) - the project and database pipelines and their jobs.
+- [Pipelines](/ci/pipelines) - jobs, triggers, and dependencies.
 - [Operating](/ci/operating) - validation, configuration, and manual job execution with `fly`.
 
-The historical `.ci/` templates have been removed. Repository changes do not update or remove live Concourse pipelines; operators must apply the definitions and retire obsolete pipelines explicitly.
+Install `set-self` once using the [operating guide](/ci/operating). Subsequent merges to `main` update the same pipeline automatically.
 
 ## Related pages
 

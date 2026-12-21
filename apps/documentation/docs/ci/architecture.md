@@ -4,13 +4,13 @@ description: Concourse resources, repository access, and Vault credentials.
 icon: Network
 ---
 
-The documented Concourse instance is `https://ci.tklein.it`, with pipelines in the `budgetbuddyde` team. Current definitions live in `ci/`. Reusable tasks load from `ci-source` on `main`. The project pipeline validates all pnpm workspaces; the database pipeline handles migrations and backups separately.
+The `budgetbuddyde` team on `https://ci.tklein.it` uses `ci/pipeline.yaml` for workspace verification, Railway infrastructure and database maintenance. Reusable tasks load from `repository` on `main`.
 
 ## HashiCorp Vault credential manager
 
 The deployment uses Vault to resolve credentials. With the documented lookup configuration, Concourse searches `/concourse/budgetbuddyde/<pipeline>/<name>` before `/concourse/budgetbuddyde/<name>`.
 
-A dotted reference selects a field: `((github.private_key))` reads `private_key` from the `github` secret. Plain configuration is supplied with `ci/vars.yml` or `fly -v`; unresolved credential references are resolved through the credential manager. Never put secrets in committed variable files or command-line variables. Task scripts must also avoid printing secrets: credential management does not make arbitrary build output safe.
+A dotted reference selects a field: `((github.private_key))` reads `private_key` from the `github` secret. `ci/vars.yaml` supplies static configuration. The credential manager resolves secrets at runtime. Keep secrets out of committed files, command-line arguments and task logs.
 
 ### Secret inventory
 
@@ -20,7 +20,8 @@ A dotted reference selects a field: `((github.private_key))` reads `private_key`
 | `github.pat`                                                          | Cogito commit statuses and GitHub PR discovery/statuses                            |
 | `s3-db-backup.bucket`, `region`, `access_key_id`, `access_key_secret` | Database backup uploads                                                            |
 | `database.test-database-url`                                          | Test migrations                                                                    |
-| `database.prod-database-url`                                          | Production migrations                                                              |
+| `database.prod-database-url`                                          | Production migrations and backups                                                  |
+| `railway.bb-prod`                                                     | Railway plan and apply                                                             |
 
 The project pipeline does not use `s3-versions`, `npm_token`, Docker registry credentials, or Discord notifications. Existing credentials/data for historical release pipelines are not deleted by changing the repository.
 
@@ -35,15 +36,17 @@ The project pipeline does not use `s3-versions`, `npm_token`, Docker registry cr
 | `time`           | Weekly dependency updates and daily database backups                                |
 | `s3`             | PostgreSQL backup storage                                                           |
 
-In the project pipeline, `repository` tracks main commits and triggers validation. `repository-write` points to the same remote but is used by dependency updates. Separate write resources keep Git puts from directly introducing versions into the validation resource; the main check still detects dependency commits normally. The write checkout includes CI-skipped commits, while validation discovery honors skip markers.
+`repository` tracks `main`, triggers `set-self` and handles dependency pushes. `db-definition-repository` filters changes to `packages/db/**`. The `pull-request` resource triggers PR checks independently.
 
 ## Flow
 
 ```mermaid
 flowchart TD
-  main["GitHub: push to main"] --> validation["validate-build"]
+  main["GitHub: push to main"] --> update["set-self"] --> validation["build"]
+  validation --> iac["apply-iac"]
   validation --> commitStatus["GitHub commit status via Cogito"]
-  pr["GitHub: PR created or updated"] --> prValidation["pull-request"]
+  pr["GitHub: PR created or updated"] --> prValidation["pr-checks"]
+  prValidation --> merge["auto-merge-dependabot"]
   prValidation --> prStatus["GitHub PR status"]
   weekly["Weekly timer or manual run"] --> dependencies["Update dependencies"]
   dependencies --> verification["Full project verification"]
@@ -58,7 +61,7 @@ flowchart TD
   dump --> s3["S3 backup bucket"]
 ```
 
-All project verification goes through the root npm scripts and Turborepo. There is no versioning, release job, artifact publication, or deployment. Live Concourse configuration and permissions require operator changes; updating YAML alone does not alter the running instance.
+After initial setup, `set-self` updates the running pipeline from `main`. Protect writes to this branch: merged configuration controls jobs with access to production credentials.
 
 ## Related pages
 
