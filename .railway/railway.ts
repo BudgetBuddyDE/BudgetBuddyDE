@@ -149,7 +149,7 @@ export default defineRailway(ctx => {
     tracing: {enabled: true, autoInstrumentation: true},
     env: {
       MCP_PUBLIC_URL: mcpUrl,
-      MCP_SERVICE_SECRET: ctx.shared.MCP_SERVICE_SECRET,
+      MCP_SERVICE_SECRET: {generator: '${{secret(64)}}', isSealed: true},
       AUTH_SECRET: preserve(),
       AUTH_SERVICE_HOST: preserve(),
       AWS_ACCESS_KEY_ID: preserve(),
@@ -218,7 +218,7 @@ export default defineRailway(ctx => {
       NODE_ENV: 'production',
       PORT: '8070',
       MCP_PUBLIC_URL: mcpUrl,
-      MCP_SERVICE_SECRET: ctx.shared.MCP_SERVICE_SECRET,
+      MCP_SERVICE_SECRET: ref(Backend, 'MCP_SERVICE_SECRET'),
       BACKEND_SERVICE_HOST: 'https://prod.backend.budget-buddy.de',
       OTEL_EXPORTER_OTLP_ENDPOINT: preserve(),
       OTEL_EXPORTER_OTLP_HEADERS: preserve(),
