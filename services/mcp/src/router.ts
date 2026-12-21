@@ -25,26 +25,29 @@ export const validateMcpOrigin: RequestHandler = (req, res, next) => {
   next();
 };
 
-export function createMcpRouter(): Router {
+export async function createMcpRouter(): Promise<Router> {
   stopping = false;
   const router = Router();
   router.use(validateMcpOrigin);
   if (config.rateLimit.enabled) {
+    let store: RedisStore | undefined;
+    if (config.redis.url) {
+      const client = getRedisClient();
+      store = new RedisStore({
+        prefix: `rate-limit:${config.service}:mcp:`,
+        // Redis replies are checked by the rate-limit store.
+        sendCommand: (...args: string[]) => client.call(...(args as [string, ...string[]])) as never,
+      });
+      await Promise.all([store.incrementScriptSha, store.getScriptSha]);
+      logger.info('Redis rate limiter initialized');
+    }
     router.use(
       rateLimit({
         windowMs: config.rateLimit.windowMs,
         limit: config.rateLimit.limit,
         standardHeaders: 'draft-7',
         legacyHeaders: false,
-        ...(config.redis.url
-          ? {
-              store: new RedisStore({
-                prefix: `rate-limit:${config.service}:mcp:`,
-                // Redis replies are checked by the rate-limit store.
-                sendCommand: (...args: string[]) => getRedisClient().call(...(args as [string, ...string[]])) as never,
-              }),
-            }
-          : {}),
+        ...(store ? {store} : {}),
         passOnStoreError: false,
         handler: (_req, res) => {
           res.status(429).json({error: 'Too many requests. Please try again later.'});

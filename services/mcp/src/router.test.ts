@@ -8,10 +8,12 @@ import express from 'express';
 import {z} from 'zod';
 import {api} from './authentication';
 import {closeMcpServers, createMcpRouter, validateMcpOrigin} from './router';
+import {createApp} from './server';
 
 const mocks = vi.hoisted(() => ({
   config: {
     service: 'mcp',
+    trustProxy: false,
     version: '1',
     resource: 'http://localhost:8070/mcp',
     issuer: 'http://localhost:9000/api/auth',
@@ -22,10 +24,13 @@ const mocks = vi.hoisted(() => ({
     rateLimit: {enabled: false, windowMs: 60000, limit: 2},
   },
   redisCall: vi.fn(),
+  connectRedis: vi.fn(),
   exchange: vi.fn(),
-  logger: {error: vi.fn(), child: () => undefined},
+  logger: {info: vi.fn(), error: vi.fn(), child: () => undefined},
 }));
+vi.mock('./instrumentation', () => ({}));
 vi.mock('./config', () => ({
+  connectRedis: mocks.connectRedis,
   config: mocks.config,
   logger: mocks.logger,
   getRedisClient: () => ({call: mocks.redisCall}),
@@ -70,7 +75,7 @@ async function start() {
   const app = express();
   app.use('/mcp', validateMcpOrigin);
   app.use(cors({origin: mocks.config.trustedOrigins}));
-  app.use('/mcp', createMcpRouter());
+  app.use('/mcp', await createMcpRouter());
   app.get('/api/domain', (_req, res) => res.json({domain: true}));
   server = app.listen(0);
   await new Promise<void>(resolve => server.once('listening', resolve));
@@ -244,6 +249,45 @@ it('uses the independent Redis limiter when available', async () => {
   await start();
   expect((await request(rpc('tools/list'))).status).toBe(200);
   expect(mocks.redisCall).toHaveBeenCalledWith('EVALSHA', 'sha', '1', expect.stringContaining('mcp:'), '0', '60000');
+});
+it('waits for Redis readiness and both scripts before returning the app', async () => {
+  mocks.config.rateLimit.enabled = true;
+  mocks.config.redis.url = 'redis://unit';
+  const connection = Promise.withResolvers<void>();
+  const script = Promise.withResolvers<string>();
+  mocks.connectRedis.mockReturnValueOnce(connection.promise);
+  mocks.redisCall.mockResolvedValueOnce('sha').mockReturnValueOnce(script.promise);
+  const ready = vi.fn();
+  const app = createApp().then(ready);
+  expect(mocks.redisCall).not.toHaveBeenCalled();
+  connection.resolve();
+  await vi.waitFor(() => expect(mocks.redisCall).toHaveBeenCalledTimes(2));
+  expect(ready).not.toHaveBeenCalled();
+  script.resolve('sha');
+  await app;
+  expect(ready).toHaveBeenCalledOnce();
+});
+it('rejects startup before loading scripts when Redis cannot connect', async () => {
+  mocks.config.rateLimit.enabled = true;
+  mocks.config.redis.url = 'redis://unit';
+  mocks.connectRedis.mockRejectedValueOnce(new Error('connection refused'));
+  await expect(createApp()).rejects.toThrow('connection refused');
+  expect(mocks.redisCall).not.toHaveBeenCalled();
+});
+it('rejects startup if either Redis script fails to load', async () => {
+  mocks.config.rateLimit.enabled = true;
+  mocks.config.redis.url = 'redis://unit';
+  mocks.redisCall.mockRejectedValue(new Error('SCRIPT LOAD denied'));
+  await expect(createMcpRouter()).rejects.toThrow('SCRIPT LOAD denied');
+  expect(mocks.redisCall).toHaveBeenCalledTimes(2);
+});
+it('blocks requests before authentication when Redis fails after startup', async () => {
+  mocks.config.rateLimit.enabled = true;
+  mocks.config.redis.url = 'redis://unit';
+  await start();
+  mocks.redisCall.mockRejectedValue(new Error('disconnected'));
+  expect((await request(rpc('tools/list'))).status).toBe(500);
+  expect(mocks.exchange).not.toHaveBeenCalled();
 });
 it('returns 413 for oversized requests', async () => {
   await start();

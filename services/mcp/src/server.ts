@@ -5,10 +5,11 @@ import {stopTelemetry} from '@budgetbuddyde/logger/instrumentation';
 import {requestScope} from '@budgetbuddyde/logger/node';
 import cors from 'cors';
 import express from 'express';
-import {config, logger, getRedisClient, closeRedis} from './config';
+import {config, logger, getRedisClient, connectRedis, closeRedis} from './config';
 import {closeMcpServers, createMcpRouter, validateMcpOrigin} from './router';
 
-export function createApp() {
+export async function createApp() {
+  await connectRedis();
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
@@ -51,14 +52,18 @@ export function createApp() {
     '/mcp',
     validateMcpOrigin,
     cors({origin: config.trustedOrigins, exposedHeaders: ['WWW-Authenticate', 'MCP-Protocol-Version', 'Retry-After']}),
-    createMcpRouter(),
+    await createMcpRouter(),
   );
   return app;
 }
 
-if (require.main === module) {
-  if (config.redis.url) getRedisClient();
-  const server = createApp().listen(config.port, () => logger.info('MCP listening on port %d', config.port));
+async function startServer() {
+  const timeout = AbortSignal.timeout(15_000);
+  const app = await Promise.race([
+    createApp(),
+    new Promise<never>((_, reject) => timeout.addEventListener('abort', () => reject(timeout.reason), {once: true})),
+  ]);
+  const server = app.listen(config.port, () => logger.info('MCP listening on port %d', config.port));
   const stop = async () => {
     server.close();
     await closeMcpServers();
@@ -68,4 +73,15 @@ if (require.main === module) {
   };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
+}
+
+if (require.main === module) {
+  void startServer().catch(async error => {
+    process.exitCode = 1;
+    logger.error(
+      error instanceof DOMException && error.name === 'TimeoutError' ? 'MCP startup timed out' : 'MCP startup failed',
+    );
+    closeRedis();
+    await stopTelemetry();
+  });
 }
