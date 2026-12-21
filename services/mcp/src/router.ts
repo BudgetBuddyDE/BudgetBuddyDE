@@ -4,9 +4,12 @@ import express, {Router, type ErrorRequestHandler, type RequestHandler} from 'ex
 import rateLimit from 'express-rate-limit';
 import RedisStore from 'rate-limit-redis';
 import {api, authenticate, authorizeTool} from './authentication';
-import {config, logger, getRedisClient} from './config';
+import {config} from './config';
+import {getRedisClient} from './db/redis';
+import {logger} from './lib/logger';
 import {registerAllTools} from './tools';
 
+const mcpLogger = logger.child({module: 'mcp'});
 const activeServers = new Set<() => Promise<void>>();
 let stopping = false;
 
@@ -39,7 +42,6 @@ export async function createMcpRouter(): Promise<Router> {
         sendCommand: (...args: string[]) => client.call(...(args as [string, ...string[]])) as never,
       });
       await Promise.all([store.incrementScriptSha, store.getScriptSha]);
-      logger.info('Redis rate limiter initialized');
     }
     router.use(
       rateLimit({
@@ -67,7 +69,7 @@ export async function createMcpRouter(): Promise<Router> {
     const close = () => (closing ??= server.close().finally(() => activeServers.delete(close)));
     activeServers.add(close);
     const onClose = () => {
-      void close().catch(() => logger.error('MCP cleanup failed'));
+      void close().catch(() => mcpLogger.error('MCP cleanup failed'));
     };
     req.once('aborted', onClose);
     res.once('close', onClose);
@@ -103,7 +105,7 @@ export async function createMcpRouter(): Promise<Router> {
     } else if (error.type === 'entity.parse.failed') {
       res.status(400).json({jsonrpc: '2.0', error: {code: -32700, message: 'Parse error'}, id: null});
     } else {
-      logger.error('MCP request failed');
+      mcpLogger.error('MCP request failed');
       res.status(500).json({error: 'Internal Server Error'});
     }
   };

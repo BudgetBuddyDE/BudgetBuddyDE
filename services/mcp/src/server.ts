@@ -1,11 +1,13 @@
 import './instrumentation';
-import {AsyncLocalStorage} from 'node:async_hooks';
+import {once} from 'node:events';
 import {mcpScopes} from '@budgetbuddyde/api';
 import {stopTelemetry} from '@budgetbuddyde/logger/instrumentation';
-import {requestScope} from '@budgetbuddyde/logger/node';
 import cors from 'cors';
 import express from 'express';
-import {config, logger, getRedisClient, connectRedis, closeRedis} from './config';
+import {config} from './config';
+import {closeRedis, connectRedis, getRedisClient} from './db/redis';
+import {logger} from './lib/logger';
+import {logRequest} from './middleware/logRequest.middleware';
 import {closeMcpServers, createMcpRouter, validateMcpOrigin} from './router';
 
 export async function createApp() {
@@ -13,6 +15,7 @@ export async function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
+  app.use(logRequest);
   app.get('/health', (_req, res) => {
     const healthy = !config.redis.url || getRedisClient().status === 'ready';
     res.status(healthy ? 200 : 503).json({status: healthy ? 'ok' : 'degraded'});
@@ -29,25 +32,6 @@ export async function createApp() {
       });
     },
   );
-  app.use('/mcp', (req, res, next) =>
-    requestScope(() => {
-      const start = performance.now();
-      let done = false;
-      const finish = AsyncLocalStorage.bind((aborted: boolean) => {
-        if (done) return;
-        done = true;
-        logger[aborted || res.statusCode >= 400 ? 'warn' : 'info'](aborted ? 'MCP aborted' : 'MCP completed', {
-          route: '/mcp',
-          method: req.method,
-          responseCode: aborted ? 499 : res.statusCode,
-          durationMs: performance.now() - start,
-        });
-      });
-      res.once('finish', () => finish(false));
-      res.once('close', () => finish(true));
-      next();
-    }),
-  );
   app.use(
     '/mcp',
     validateMcpOrigin,
@@ -63,12 +47,25 @@ async function startServer() {
     createApp(),
     new Promise<never>((_, reject) => timeout.addEventListener('abort', () => reject(timeout.reason), {once: true})),
   ]);
-  const server = app.listen(config.port, () => logger.info('MCP listening on port %d', config.port));
-  const stop = async () => {
+  const server = app.listen(config.port);
+  await once(server, 'listening');
+  if (config.rateLimit.enabled) logger.info('Rate limiting is enabled.');
+  else logger.warn('Rate limiting is disabled.');
+  logger.info('MCP service is available');
+  let stopping = false;
+  const stop = async (signal: NodeJS.Signals) => {
+    if (stopping) return;
+    stopping = true;
+    logger.info(
+      signal === 'SIGINT' ? 'Received SIGINT. Shutting down gracefully' : 'Received SIGTERM. Shutting down gracefully',
+    );
+    const closed = once(server, 'close');
     server.close();
     await closeMcpServers();
     server.closeAllConnections();
+    await closed;
     closeRedis();
+    logger.info('Shutdown complete');
     await stopTelemetry();
   };
   process.once('SIGINT', stop);
