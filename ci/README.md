@@ -4,14 +4,15 @@
 requests: Node and pnpm versions are checked against the repository pins, then
 `vp install --frozen-lockfile` and `pnpm run ci` run in the pinned Vite+ image.
 Turborepo builds workspace dependencies in order. Workers need network access
-to download the pinned tools and dependencies. Pull requests also validate
-`.railway/railway.ts` with a read-only `railway config plan` against the
-configured Railway environment.
+to download the pinned tools and dependencies. Both jobs type-check
+`.railway/railway.ts` locally. Pull requests do not receive a Railway token or
+run a live infrastructure plan.
 
 ## Other jobs
 
 After a successful `build` on the configured branch, `apply-iac` installs the
-pinned Railway CLI, saves a plan, and applies exactly that plan. Destructive changes such as deleting
+pinned Railway CLI, saves a plan, and applies exactly that plan. Only this job
+receives the production Railway token. Destructive changes such as deleting
 services or variables are rejected by the non-interactive apply and must be run
 manually with `--confirm-destructive`.
 
@@ -32,12 +33,20 @@ Load `ci/vars.yaml` when configuring the pipeline. Supply `github.private_key`,
 `s3-db-backup` credentials and bucket settings through the credential manager.
 Never commit secrets. No package or container publishing is configured.
 
+When rolling out this change, pause pull-request checks if the former
+credentialed validation is active, then reload the pipeline before resuming
+them. The apply task rejects the former validation mode, but updating the
+repository does not change an already running job.
+
 Local verification:
 
 ```sh
 fly validate-pipeline -c ci/pipeline.yaml -l ci/vars.yaml --strict
+pnpm exec tsc --noEmit --strict --skipLibCheck \
+  --target es2023 --module esnext --moduleResolution bundler .railway/railway.ts
 pnpm run ci
 ```
 
-Pipeline validation does not execute jobs. Do not run migration, backup, update,
-or auto-merge jobs merely to validate the pipeline: they have remote side effects.
+Pipeline validation does not execute jobs. Do not run IaC apply, migration,
+backup, update, or auto-merge jobs merely to validate the pipeline: they have
+remote side effects.
