@@ -7,7 +7,7 @@ icon: Rocket
 ## Prerequisites
 
 - **Node.js 24.21.0** and **pnpm as pinned by `packageManager`**
-- **Docker** (recommended, for PostgreSQL, Redis, and the Drizzle Gateway) - or your own PostgreSQL 16 and Redis 7 installations
+- **Docker** (recommended, for PostgreSQL and Redis) - or your own PostgreSQL 16 and Redis 7 installations
 - An **S3-compatible object storage** if you want attachments
 - A **Resend API key** for transactional emails (the backend requires one)
 
@@ -25,7 +25,7 @@ pnpm install --frozen-lockfile
 docker compose up -d
 ```
 
-This starts PostgreSQL (port 5432), Redis (port 6379, password `mycachepassword`), and the Drizzle Gateway (port 4983). The credentials in `docker-compose.yml` are development defaults; change them before exposing anything.
+This starts PostgreSQL (port 5432) and Redis (port 6379, password `mycachepassword`). The credentials in `docker-compose.yml` are development defaults; change them before exposing anything.
 
 ## 3. Create environment files
 

@@ -1,18 +1,4 @@
 services:
-  drizzle_db_gateway:
-    image: ghcr.io/drizzle-team/gateway:latest
-    container_name: drizzle_dateway
-    environment:
-      PORT: 4983
-      MASTERPASS: your_master_password
-      STORE_PATH: /app
-      DB: postgres://myuser:mypassword@db:5432/mydatabase
-    depends_on:
-      - db
-    ports:
-      - '4983:4983'
-    volumes:
-      - drizzle_db_gateway:/app
   db:
     image: postgres:16
     container_name: db
@@ -34,6 +20,5 @@ services:
       - cache_data:/data
 
 volumes:
-  drizzle_db_gateway:
   db_data:
   cache_data:

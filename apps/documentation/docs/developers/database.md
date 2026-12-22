@@ -84,7 +84,7 @@ Migrations run through drizzle-kit from `packages/db`:
 | `pnpm --filter @budgetbuddyde/db run db:full-generate`   | Regenerate Better Auth tables, then generate migrations  |
 | `pnpm --filter @budgetbuddyde/db run ba:schema-generate` | Regenerate `src/auth/tables.ts` from the Better Auth CLI |
 | `pnpm --filter @budgetbuddyde/db run db:migrate`         | Apply pending migrations                                 |
-| `pnpm --filter @budgetbuddyde/db run db:studio`          | Open Drizzle Studio                                      |
+| `pnpm --filter @budgetbuddyde/db run db:studio`          | Open Drizzle Studio locally                              |
 
 Run them from the workspace or from the root, for example:
 
@@ -92,7 +92,7 @@ Run them from the workspace or from the root, for example:
 pnpm --filter @budgetbuddyde/db run db:migrate
 ```
 
-The scripts read `DATABASE_URL` from `packages/db/.env`. The development `docker-compose.yml` also runs the Drizzle Gateway (port 4983) for remote Drizzle Studio access.
+The scripts read `DATABASE_URL` from `packages/db/.env`.
 
 After schema changes, build the package so consumers see updated types:
 
