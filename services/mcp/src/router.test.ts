@@ -26,7 +26,7 @@ const mocks = vi.hoisted(() => ({
   redisCall: vi.fn(),
   connectRedis: vi.fn(),
   exchange: vi.fn(),
-  logger: {info: vi.fn(), warn: vi.fn(), error: vi.fn(), child: vi.fn().mockReturnThis()},
+  logger: {info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), child: vi.fn().mockReturnThis()},
 }));
 vi.mock('./instrumentation', () => ({}));
 vi.mock('./config', () => ({config: mocks.config}));
@@ -110,7 +110,7 @@ it.each(['/health', '/.well-known/oauth-protected-resource', '/.well-known/oauth
     const response = await fetch(`${base}${path}?token=private`, {headers: {'X-Request-Id': 'public-test'}});
     expect(response.status).toBe(200);
     expect(response.headers.get('x-request-id')).toBe('public-test');
-    expect(mocks.logger.info).toHaveBeenCalledExactlyOnceWith('Request completed', {
+    expect(mocks.logger.debug).toHaveBeenCalledExactlyOnceWith('Request completed', {
       method: 'GET',
       responseCode: 200,
       durationMs: expect.any(Number),

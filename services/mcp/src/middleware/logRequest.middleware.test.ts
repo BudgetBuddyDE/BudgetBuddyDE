@@ -4,7 +4,9 @@ import type {Request, Response} from 'express';
 import {logRequest} from './logRequest.middleware';
 import {callTool} from '../tools/helpers';
 
-vi.mock('../config', () => ({config: {service: 'mcp', version: '1', runtime: 'production'}}));
+vi.mock('../config', () => ({
+  config: {service: 'mcp', version: '1', runtime: 'production', log: {level: 'debug'}},
+}));
 
 // Pino selects its stdout destination when the service logger is created.
 const records = vi.hoisted(() => {
@@ -28,8 +30,8 @@ function begin(statusCode: number, id?: string, next = () => {}) {
 }
 
 it.each([
-  [200, 30],
-  [302, 30],
+  [200, 20],
+  [302, 20],
   [401, 40],
   [503, 50],
 ])('logs HTTP %i exactly once', (responseCode, level) => {

@@ -31,7 +31,7 @@ vi.mock('./config', () => ({
   },
 }));
 vi.mock('./lib/logger', () => ({
-  logger: {info: vi.fn(), warn: vi.fn(), error: vi.fn(), child: vi.fn().mockReturnThis()},
+  logger: {debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), child: vi.fn().mockReturnThis()},
 }));
 vi.mock('./db/redis', () => ({
   connectRedis: vi.fn(),

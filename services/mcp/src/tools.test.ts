@@ -5,7 +5,7 @@ import {beforeEach, describe, expect, it, vi} from 'vite-plus/test';
 import {z} from 'zod';
 import {registerAllTools} from './tools';
 
-vi.mock('./lib/logger', () => ({logger: {child: () => ({info: vi.fn(), warn: vi.fn()})}}));
+vi.mock('./lib/logger', () => ({logger: {child: () => ({debug: vi.fn(), info: vi.fn(), warn: vi.fn()})}}));
 const api = new Api('http://backend.test');
 const send = vi.fn<typeof fetch>();
 const id = '019a1010-1111-7111-8111-111111111111';

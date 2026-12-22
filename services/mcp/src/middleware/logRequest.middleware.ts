@@ -16,7 +16,7 @@ export function logRequest(req: Request, res: Response, next: NextFunction) {
       if (logged) return;
       logged = true;
       const responseCode = aborted ? 499 : res.statusCode;
-      const level = responseCode >= 500 ? 'error' : responseCode >= 400 ? 'warn' : 'info';
+      const level = responseCode >= 500 ? 'error' : responseCode >= 400 ? 'warn' : 'debug';
       requestLogger[level](aborted ? 'Request aborted' : 'Request completed', {
         method: req.method,
         ...(route && {route}),
