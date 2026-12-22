@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
+    "start": "node --optimize-for-size ./node_modules/next/dist/bin/next start",
     "pretest": "pnpm run check",
     "test": "vp test run",
     "test:watch": "vp test",
