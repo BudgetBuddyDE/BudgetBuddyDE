@@ -183,7 +183,11 @@ export default defineRailway(ctx => {
   const Webapp = service('Webapp', {
     source: BudgetBuddyDE,
     build: webapp.build,
-    deploy: {...webapp.deploy, limitOverride: {containers: {cpu: 4, memoryBytes: 4000000000}}},
+    deploy: {
+      ...webapp.deploy,
+      startCommand: 'node --optimize-for-size apps/webapp/node_modules/next/dist/bin/next start apps/webapp',
+      limitOverride: {containers: {cpu: 4, memoryBytes: 4000000000}},
+    },
     domains: ['app.budget-buddy.de'],
     networking: {privateNetworkEndpoint: 'n-webapp'},
     tracing: {autoInstrumentation: true},
