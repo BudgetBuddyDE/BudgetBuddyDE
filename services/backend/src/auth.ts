@@ -8,7 +8,6 @@ import {db} from './db';
 import {getAuthRedisClient} from './db/redis';
 import {logger} from './lib/logger';
 import {initializePreferences} from './lib/preferences';
-import {resendManager} from './lib/resend';
 import {defaultScope, oauthPlugins} from './oauth/provider';
 
 const authLogger = logger.child({module: 'auth'});
@@ -107,6 +106,7 @@ const options = {
     async sendResetPassword({user: {id, email, name}, url}) {
       authLogger.info('Password reset requested', {userId: id});
 
+      const {resendManager} = await import('./lib/resend');
       const [, error] = await resendManager.sendPasswordReset(email, name, url);
       if (error) {
         authLogger.error('Error while sending password reset email', error);
@@ -123,6 +123,7 @@ const options = {
       updateEmailWithoutVerification: false,
       async sendChangeEmailConfirmation({user: {id, email}, url, newEmail}, _request) {
         authLogger.info('Change email verification requested', {userId: id});
+        const {resendManager} = await import('./lib/resend');
         const [, error] = await resendManager.sendChangeEmailRequest(email, newEmail, url);
         if (error) {
           authLogger.error('Error while sending verification email', error);
@@ -137,6 +138,7 @@ const options = {
       async sendDeleteAccountVerification({user: {id, email}, url}) {
         authLogger.info('Delete account requested', {userId: id});
 
+        const {resendManager} = await import('./lib/resend');
         const [, error] = await resendManager.sendAccountDeletionVerification(email, url);
         if (error) {
           authLogger.error('Error while sending account deletion verification email', error);
@@ -161,6 +163,7 @@ const options = {
     },
     async sendVerificationEmail({user: {email}, url}, _request) {
       authLogger.info('Email verification requested');
+      const {resendManager} = await import('./lib/resend');
       const [, error] = await resendManager.sendVerificationEmail(email, url);
       if (error) {
         authLogger.error('Error while sending verification email', error);

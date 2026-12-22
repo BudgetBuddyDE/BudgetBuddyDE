@@ -1,9 +1,6 @@
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {gzip} from 'node:zlib';
-import type {S3Client} from '@aws-sdk/client-s3';
-import {DeleteObjectsCommand, GetObjectCommand, PutObjectCommand} from '@aws-sdk/client-s3';
-import {getSignedUrl} from '@aws-sdk/s3-request-presigner';
 import type {TypeOfSchema} from '@budgetbuddyde/api';
 import type {
   IGetAllAttachmentsQuery,
@@ -14,7 +11,6 @@ import type {
 import {type AttachmentSchemas, attachments, transactionAttachments} from '@budgetbuddyde/db/backend';
 import type {Logger} from '@budgetbuddyde/logger';
 import {and, count, eq, inArray} from 'drizzle-orm';
-import sharp from 'sharp';
 import {uuidv7} from 'uuidv7';
 import {config} from '../../config';
 import {db} from '../../db';
@@ -77,14 +73,12 @@ function getPaginationWindow({from = 0, to}: PaginationQuery): {from: number; li
 }
 
 export class TransactionAttachmentHandler {
-  protected readonly s3Client: S3Client;
   protected readonly logger: Logger;
   protected readonly bucketName: string;
   protected readonly cache: AttachmentCache;
   protected readonly defaultTtl: number = config.attachments.signedUrlTtlSeconds;
 
   constructor(bucket: string) {
-    this.s3Client = getS3Client();
     this.logger = logger.child({module: this.constructor.name});
     this.bucketName = bucket;
     this.cache = new AttachmentCache();
@@ -130,6 +124,7 @@ export class TransactionAttachmentHandler {
   }
 
   private static async optimizeImageBuffer(fileBuffer: Buffer, contentType: string): Promise<Buffer> {
+    const {default: sharp} = await import('sharp');
     const image = sharp(fileBuffer, {
       failOn: 'none',
       limitInputPixels: config.attachments.imageOptimization.maxInputPixels,
@@ -225,12 +220,14 @@ export class TransactionAttachmentHandler {
       }
     }
 
+    const {GetObjectCommand} = await import('@aws-sdk/client-s3');
+    const {getSignedUrl} = await import('@aws-sdk/s3-request-presigner');
     const command = new GetObjectCommand({
       Bucket: this.bucketName,
       Key: attachment.location,
     });
 
-    const signedUrl = await getSignedUrl(this.s3Client, command, {expiresIn: ttl});
+    const signedUrl = await getSignedUrl(await getS3Client(), command, {expiresIn: ttl});
 
     if (cacheable) {
       await this.cache.writeSignedAttachmentUrl(attachment.id, signedUrl, ttl);
@@ -289,10 +286,13 @@ export class TransactionAttachmentHandler {
     if (attachmentsToGenerate.length > 0) {
       this.logger.debug('Generating %d signed URLs from S3', attachmentsToGenerate.length);
 
+      const {GetObjectCommand} = await import('@aws-sdk/client-s3');
+      const {getSignedUrl} = await import('@aws-sdk/s3-request-presigner');
+      const client = await getS3Client();
       newlyGeneratedResults = await Promise.all(
         attachmentsToGenerate.map(async attachment => {
           const signedUrl = await getSignedUrl(
-            this.s3Client,
+            client,
             new GetObjectCommand({
               Bucket: this.bucketName,
               Key: attachment.objectStoreLocation,
@@ -350,14 +350,15 @@ export class TransactionAttachmentHandler {
   protected async cleanupStorageObjects(locations: readonly string[]): Promise<void> {
     if (locations.length === 0) return;
 
-    const command = new DeleteObjectsCommand({
-      Bucket: this.bucketName,
-      Delete: {Objects: locations.map(Key => ({Key}))},
-    });
-
     for (let attempt = 1; attempt <= STORAGE_CLEANUP_ATTEMPTS; attempt += 1) {
       try {
-        await this.s3Client.send(command);
+        const {DeleteObjectsCommand} = await import('@aws-sdk/client-s3');
+        const command = new DeleteObjectsCommand({
+          Bucket: this.bucketName,
+          Delete: {Objects: locations.map(Key => ({Key}))},
+        });
+        const client = await getS3Client();
+        await client.send(command);
         return;
       } catch (error) {
         if (attempt === STORAGE_CLEANUP_ATTEMPTS) {
@@ -429,13 +430,15 @@ export class TransactionAttachmentHandler {
     });
 
     // Upload all files to S3 before registering metadata so failed DB writes cannot leave broken records.
+    const {PutObjectCommand} = await import('@aws-sdk/client-s3');
+    const client = await getS3Client();
     const uploadResults = await mapWithConcurrencySettled(
       prepared,
       config.attachments.upload.processingConcurrency,
       async ({attachmentId, mimeType, location, file}) => {
         const preparedBuffer = await TransactionAttachmentHandler.prepareAttachmentBuffer(file.buffer, mimeType);
         this.logger.debug('Uploading attachment %s to S3 at %s', attachmentId, location, {attachmentId, location});
-        return this.s3Client.send(
+        return client.send(
           new PutObjectCommand({
             Bucket: this.bucketName,
             Key: location,

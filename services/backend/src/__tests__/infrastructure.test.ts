@@ -88,8 +88,10 @@ it('swallows Redis quit failure and permits a fresh connection', async () => {
 it('creates S3 once from configured credentials and destroys/recreates it', async () => {
   const {getS3Client, destroyS3Client} = await import('../lib/s3');
   destroyS3Client();
-  expect(getS3Client()).toBe(s3Instance);
-  getS3Client();
+  const clients = await Promise.all([getS3Client(), getS3Client()]);
+  expect(clients[0]).toBe(s3Instance);
+  expect(clients[1]).toBe(s3Instance);
+  expect(await getS3Client()).toBe(s3Instance);
   expect(constructS3.mock.calls).toEqual([
     [
       {
@@ -103,7 +105,7 @@ it('creates S3 once from configured credentials and destroys/recreates it', asyn
   destroyS3Client();
   destroyS3Client();
   expect(s3Instance.destroy).toHaveBeenCalledOnce();
-  getS3Client();
+  await getS3Client();
   expect(constructS3).toHaveBeenCalledTimes(2);
 });
 it('checks database connectivity and always releases acquired clients', async () => {

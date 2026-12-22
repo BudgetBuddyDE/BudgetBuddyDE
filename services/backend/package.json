@@ -3,7 +3,7 @@
   "version": "0.5.1",
   "main": "build/src/server.js",
   "scripts": {
-    "start": "node ./build/src/server.js",
+    "start": "node --optimize-for-size ./build/src/server.js",
     "dev": "tsx watch src/server.ts",
     "build": "pnpm exec rimraf build && pnpm exec tsc",
     "pretest": "pnpm run check",

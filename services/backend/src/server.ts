@@ -1,6 +1,6 @@
-import './instrumentation';
+// oxlint-disable-next-line import-order/order -- install telemetry before loading instrumented modules
+import {stopTelemetry} from './instrumentation';
 import type {Server} from 'node:http';
-import {stopTelemetry} from '@budgetbuddyde/logger/instrumentation';
 import {toNodeHandler} from 'better-auth/node';
 import cors from 'cors';
 import express, {type Express, type Request, type Response} from 'express';
@@ -209,7 +209,7 @@ async function stopServer(server: Server, signal: NodeJS.Signals): Promise<void>
   await Promise.allSettled([pool.end(), closeRedis()]);
   destroyS3Client();
   logger.info('Shutdown complete');
-  await stopTelemetry();
+  await stopTelemetry?.();
   process.exit(0);
 }
 

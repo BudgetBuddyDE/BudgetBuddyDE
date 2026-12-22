@@ -21,6 +21,12 @@ pnpm run build
 pnpm start
 ```
 
+## Memory benchmark
+
+After building the backend, run `node --optimize-for-size services/backend/scripts/memory-benchmark.mjs` from the repository root with the pinned Node version. Compare the median `rss` in bytes across three fresh processes. The script measures startup, 30 seconds of idle time after 20 `HEAD /health` requests, and another 30 seconds after loading the optional modules. It fails if those modules were already loaded on startup.
+
+The benchmark uses synthetic configuration and loopback endpoints. An OAuth resource lookup diagnostic is expected without PostgreSQL. This measures the Node process only; verify container memory and authenticated workloads separately on Railway.
+
 ## Integrated authentication
 
 Better Auth runs in this backend at `/api/auth/*`, including registration, sessions, OAuth, email verification, password resets, account management, and API keys. `GET /api/auth/export?format=json|csv` provides the auth metadata ZIP export. `/api/me` retains the domain `ApiResponse` request-context contract.

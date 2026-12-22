@@ -1,4 +1,3 @@
-import {GetObjectCommand} from '@aws-sdk/client-s3';
 import {
   attachments,
   budgets,
@@ -292,7 +291,9 @@ applicationRouter.get('/export', validateRequest({query: applicationExportQueryS
         attachmentExportRows,
         config.export.attachmentConcurrency,
         async attachment => {
-          const object = await getS3Client().send(new GetObjectCommand({Bucket: bucketName, Key: attachment.location}));
+          const {GetObjectCommand} = await import('@aws-sdk/client-s3');
+          const client = await getS3Client();
+          const object = await client.send(new GetObjectCommand({Bucket: bucketName, Key: attachment.location}));
           const content = await objectBodyToBuffer(object.Body, object.ContentEncoding);
           attachmentBytes += content.length;
           if (exportedMetadataBytes + attachmentBytes > config.export.maxBytes) {
