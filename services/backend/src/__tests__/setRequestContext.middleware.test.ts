@@ -68,6 +68,39 @@ describe('setRequestContext', () => {
 
     expect(res.status).toHaveBeenCalledWith(401);
     expect(next).not.toHaveBeenCalled();
+    expect(loggerFunctions.warn).toHaveBeenCalledWith(
+      'No session data found',
+      expect.objectContaining({
+        authStage: 'session',
+        authMethod: 'none',
+        authOutcome: 'rejected',
+        authReason: 'missing_credential',
+        responseCode: 401,
+      }),
+    );
+    expect(loggerFunctions.debug).toHaveBeenCalledWith(
+      'Session lookup started',
+      expect.objectContaining({authStage: 'session', authMethod: 'none'}),
+    );
+  });
+
+  it('logs the detected method and outcome for successful session lookups', async () => {
+    const req = createRequest({'x-api-key': 'bb-secret-value'});
+    await setRequestContext(req, createResponse(), vi.fn() as NextFunction);
+    expect(loggerFunctions.debug).toHaveBeenCalledWith('Session lookup started', {
+      authStage: 'session',
+      authMethod: 'api-key',
+    });
+    expect(loggerFunctions.debug).toHaveBeenCalledWith(
+      'Request context set',
+      expect.objectContaining({
+        authStage: 'session',
+        authMethod: 'api-key',
+        authOutcome: 'succeeded',
+        durationMs: expect.any(Number),
+      }),
+    );
+    expect(JSON.stringify(loggerFunctions.debug.mock.calls)).not.toContain('bb-secret-value');
   });
 
   it('returns a generic 503 and logs upstream errors server-side', async () => {
@@ -79,7 +112,18 @@ describe('setRequestContext', () => {
     await setRequestContext(createRequest({}), res, next);
 
     expect(res.status).toHaveBeenCalledWith(503);
-    expect(loggerFunctions.error).toHaveBeenCalledWith('Authentication failed', upstreamError);
+    expect(loggerFunctions.error).toHaveBeenCalledWith(
+      'Authentication failed',
+      upstreamError,
+      expect.objectContaining({
+        authStage: 'session',
+        authMethod: 'none',
+        authOutcome: 'failed',
+        authReason: 'service_unavailable',
+        responseCode: 503,
+        durationMs: expect.any(Number),
+      }),
+    );
     expect(next).not.toHaveBeenCalled();
   });
 });
@@ -97,7 +141,11 @@ describe('session credentials and failures', () => {
     getSession.mockRejectedValueOnce('private database error');
     const res = createResponse();
     await setRequestContext(createRequest({}), res, vi.fn());
-    expect(loggerFunctions.error).toHaveBeenLastCalledWith('Authentication failed', expect.any(Error));
+    expect(loggerFunctions.error).toHaveBeenLastCalledWith(
+      'Authentication failed',
+      expect.any(Error),
+      expect.objectContaining({authReason: 'service_unavailable'}),
+    );
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({status: 503, message: 'Authentication failed'}));
   });
 });

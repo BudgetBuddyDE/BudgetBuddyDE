@@ -58,6 +58,8 @@ The example client's `BUDGETBUDDY_BACKEND_URL` remains supported, as documented 
 
 Backend, MCP and the Next.js server use Pino behind the shared logger. Production writes JSON to stdout. Development formats it for local reading. Set server `LOG_LEVEL` to `trace`, `debug`, `info` (default), `warn`, `error` or `silent`. Only `NEXT_PUBLIC_LOG_LEVEL` controls browser logging.
 
+Auth logs use safe structured fields such as `authStage`, `authMethod`, `authOutcome` and `authReason`. `info` reports successful exchanges, policy rejections and service errors. `debug` adds validation checkpoints, timings and successful delegated request details. Cookies, API keys, OAuth tokens, service secrets, emails and raw user IDs never appear in structured logs.
+
 | OTEL_LOGS_EXPORTER | OTEL_TRACES_EXPORTER | Collector receives                       |
 | ------------------ | -------------------- | ---------------------------------------- |
 | none               | none                 | Nothing (default)                        |

@@ -19,6 +19,14 @@ export async function closeMcpServers(): Promise<void> {
 export const validateMcpOrigin: RequestHandler = (req, res, next) => {
   const origin = req.headers.origin;
   if (origin !== undefined && !config.trustedOrigins.includes(origin)) {
+    mcpLogger.warn('MCP request origin rejected', {
+      authStage: 'origin',
+      authMethod: 'none',
+      authOutcome: 'rejected',
+      authReason: 'untrusted_origin',
+      method: req.method,
+      responseCode: 403,
+    });
     res.status(403).json({error: 'Forbidden origin'});
     return;
   }
@@ -48,7 +56,15 @@ export async function createMcpRouter(): Promise<Router> {
         legacyHeaders: false,
         ...(store ? {store} : {}),
         passOnStoreError: false,
-        handler: (_req, res) => {
+        handler: (req, res) => {
+          mcpLogger.warn('MCP request rate limited', {
+            authStage: 'rate_limit',
+            authMethod: 'none',
+            authOutcome: 'rejected',
+            authReason: 'rate_limited',
+            method: req.method,
+            responseCode: 429,
+          });
           res.status(429).json({error: 'Too many requests. Please try again later.'});
         },
       }),
@@ -56,6 +72,13 @@ export async function createMcpRouter(): Promise<Router> {
   }
   router.use(authenticate, express.json(), authorizeTool);
   router.all('/', async (req, res) => {
+    mcpLogger.debug('MCP request accepted', {
+      authStage: 'request',
+      authMethod: res.locals.authMethod ?? 'none',
+      authScheme: res.locals.authScheme ?? 'none',
+      authOutcome: 'succeeded',
+      method: req.method,
+    });
     // Keep the SDK and tool schemas out of health checks and rejected requests.
     const [{McpServer}, {StreamableHTTPServerTransport}, {registerAllTools}] = await Promise.all([
       import('@modelcontextprotocol/sdk/server/mcp.js'),
@@ -109,7 +132,7 @@ export async function createMcpRouter(): Promise<Router> {
     } else if (error.type === 'entity.parse.failed') {
       res.status(400).json({jsonrpc: '2.0', error: {code: -32700, message: 'Parse error'}, id: null});
     } else {
-      mcpLogger.error('MCP request failed');
+      mcpLogger.error('MCP request failed', new Error('MCP request failed'));
       res.status(500).json({error: 'Internal Server Error'});
     }
   };

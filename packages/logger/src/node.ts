@@ -50,6 +50,62 @@ export function operation<T>(name: string, run: () => Promise<T>, root = false) 
 }
 
 const severity: Record<LogLevel, number> = {trace: 1, debug: 5, info: 9, warn: 13, error: 17};
+const authEnums: Record<string, ReadonlySet<string>> = {
+  authStage: new Set([
+    'origin',
+    'service',
+    'payload',
+    'session',
+    'credential',
+    'token',
+    'exchange',
+    'delegation',
+    'grant',
+    'scope',
+    'sign',
+    'request',
+    'rate_limit',
+    'better-auth',
+  ]),
+  authMethod: new Set(['api-key', 'oauth', 'session', 'cookie', 'bearer', 'none']),
+  authScheme: new Set(['bearer', 'dpop', 'none']),
+  authOutcome: new Set(['succeeded', 'rejected', 'failed', 'denied', 'skipped']),
+  authReason: new Set([
+    'missing_credential',
+    'invalid_credential',
+    'expired_credential',
+    'invalid_claims',
+    'invalid_permission',
+    'invalid_payload',
+    'invalid_scope',
+    'insufficient_scope',
+    'grant_inactive',
+    'rate_limited',
+    'service_unavailable',
+    'service_auth_failed',
+    'untrusted_origin',
+    'user_missing',
+    'client_mismatch',
+    'api_key_not_allowed',
+    'unknown',
+  ]),
+  authLevel: new Set(['debug', 'info', 'warn', 'error']),
+};
+const authScopes =
+  /^mcp:(?:tools|read|write|destructive|attachments)(?: mcp:(?:tools|read|write|destructive|attachments))*$/;
+const numericFields = new Set([
+  'durationMs',
+  'responseCode',
+  'dueCount',
+  'processedCount',
+  'skippedCount',
+  'failedCount',
+  'scopeCount',
+  'missingScopeCount',
+  'upstreamStatus',
+  'delegationTtlSeconds',
+]);
+const stringFields = new Set(['module', 'middleware', 'method', 'tool']);
 export function createServiceLogger(
   service: {service: string; runtime: string; version: string},
   threshold: LogThreshold = getLogLevel(process.env.LOG_LEVEL),
@@ -60,15 +116,19 @@ export function createServiceLogger(
     const span = trace.getActiveSpan()?.spanContext();
     const fields: Record<string, string | number> = {...requests.getStore()};
     for (const [key, value] of Object.entries(event)) {
+      if (numericFields.has(key) && typeof value === 'number' && Number.isFinite(value)) fields[key] = value;
+      if (stringFields.has(key) && typeof value === 'string' && /^[\w.-]{1,70}$/.test(value)) fields[key] = value;
       if (
-        ['durationMs', 'responseCode', 'dueCount', 'processedCount', 'skippedCount', 'failedCount'].includes(key) &&
-        typeof value === 'number'
+        typeof value === 'string' &&
+        Object.prototype.hasOwnProperty.call(authEnums, key) &&
+        authEnums[key]!.has(value)
       )
         fields[key] = value;
       if (
-        ['module', 'middleware', 'method', 'tool'].includes(key) &&
+        (key === 'requiredScope' || key === 'scopes') &&
         typeof value === 'string' &&
-        /^[\w.-]{1,70}$/.test(value)
+        value.length <= 100 &&
+        authScopes.test(value)
       )
         fields[key] = value;
     }
