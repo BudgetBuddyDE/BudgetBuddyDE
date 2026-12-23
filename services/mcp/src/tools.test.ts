@@ -4,6 +4,7 @@ import type {CallToolResult} from '@modelcontextprotocol/sdk/types.js';
 import {beforeEach, describe, expect, it, vi} from 'vite-plus/test';
 import {z} from 'zod';
 import {registerAllTools} from './tools';
+import {mcpToolNames} from './tools/names';
 
 vi.mock('./lib/logger', () => ({logger: {child: () => ({debug: vi.fn(), info: vi.fn(), warn: vi.fn()})}}));
 const api = new Api('http://backend.test');
@@ -201,6 +202,7 @@ describe('MCP SDK tool contracts', () => {
     const tools = register('owner-a');
     expect(tools.size).toBe(28);
     expect([...tools.keys()].sort()).toEqual(cases.map(test => test.name).sort());
+    expect([...tools.keys()].sort()).toEqual([...mcpToolNames].sort());
   });
 
   describe.each(cases)('$name', test => {

@@ -3,6 +3,7 @@ import {identify} from '@budgetbuddyde/logger/node';
 import type {RequestHandler} from 'express';
 import {config} from './config';
 import {logger} from './lib/logger';
+import {isMcpToolName} from './tools/names';
 
 const authLogger = logger.child({module: 'auth'});
 export const api = new Api(config.backend);
@@ -11,10 +12,6 @@ const metadata = new URL('/.well-known/oauth-protected-resource/mcp', config.res
 function oauthFailureReason(header: string | null) {
   const error = /(?:^|[\s,])error="([^"]+)"/i.exec(header ?? '')?.[1];
   return error === 'insufficient_scope' ? 'insufficient_scope' : 'invalid_credential';
-}
-
-function safeToolName(name: string) {
-  return /^[a-z][a-z0-9_]{0,63}$/.test(name) ? name : undefined;
 }
 
 export const authenticate: RequestHandler = async (req, res, next) => {
@@ -158,7 +155,7 @@ export const authorizeTool: RequestHandler = (req, res, next) => {
     return;
   }
   const name = params.name;
-  const tool = safeToolName(name);
+  const tool = isMcpToolName(name) ? name : undefined;
   const authMethod = res.locals.authMethod ?? 'none';
   const scopes: string[] = Array.isArray(res.locals.scopes) ? res.locals.scopes : [];
   const required = ['mcp:tools', /^(list|get)_/.test(name) ? 'mcp:read' : 'mcp:write'];

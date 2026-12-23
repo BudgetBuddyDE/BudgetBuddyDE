@@ -205,6 +205,20 @@ it('requires explicit rights for receipts and destructive changes', async () => 
       responseCode: 403,
     }),
   );
+  expect(mocks.logger.warn).toHaveBeenCalledWith(
+    'MCP tool authorization denied',
+    expect.objectContaining({tool: 'delete_transaction'}),
+  );
+});
+it('omits unknown tool names from authorization logs', async () => {
+  await start();
+  mocks.exchange.mockImplementationOnce(async () => [{accessToken: 'token', scopes: ['mcp:tools']}, null]);
+  const name = 'private_api_key_12345';
+  const response = await request(rpc('tools/call', {name, arguments: {}}));
+  expect(response.status).toBe(403);
+  const denied = mocks.logger.warn.mock.calls.find(([message]) => message === 'MCP tool authorization denied');
+  expect(denied?.[1]).not.toHaveProperty('tool');
+  expect(JSON.stringify(mocks.logger.warn.mock.calls)).not.toContain(name);
 });
 it('initializes the real stateless SDK and lists tools', async () => {
   await start();
