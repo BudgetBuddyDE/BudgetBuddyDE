@@ -1,5 +1,5 @@
 import type {Components, Theme} from '@mui/material/styles';
-import {shape} from './shape';
+import {shape, squircleCorner} from './shape';
 
 export const components: Components<Theme> = {
   MuiTableCell: {
@@ -13,14 +13,14 @@ export const components: Components<Theme> = {
   MuiPaper: {
     styleOverrides: {
       root: {
-        cornerShape: 'squircle',
+        ...squircleCorner,
       },
     },
   },
   MuiCard: {
     styleOverrides: {
       root: {
-        cornerShape: 'squircle',
+        ...squircleCorner,
       },
     },
   },
@@ -39,6 +39,7 @@ export const components: Components<Theme> = {
       }),
       option: ({theme}) => ({
         borderRadius: Number(theme.shape.borderRadius) * 0.6,
+        ...squircleCorner,
       }),
     },
   },
@@ -57,6 +58,7 @@ export const components: Components<Theme> = {
     styleOverrides: {
       root: ({theme}) => ({
         borderRadius: Number(theme.shape.borderRadius) * 0.6,
+        ...squircleCorner,
       }),
     },
   },
@@ -64,6 +66,7 @@ export const components: Components<Theme> = {
     styleOverrides: {
       root: ({theme}) => ({
         '& .MuiToggleButtonGroup-grouped': {
+          ...squircleCorner,
           margin: theme.spacing(0.5),
           border: 0,
           '&.Mui-disabled': {
@@ -83,11 +86,67 @@ export const components: Components<Theme> = {
     defaultProps: {
       size: 'small',
     },
+    styleOverrides: {
+      root: {
+        ...squircleCorner,
+      },
+    },
   },
   MuiIconButton: {
     styleOverrides: {
       root: {
         borderRadius: shape.borderRadius,
+        ...squircleCorner,
+      },
+    },
+  },
+  MuiButton: {
+    styleOverrides: {
+      root: {
+        ...squircleCorner,
+      },
+    },
+  },
+  MuiToggleButton: {
+    styleOverrides: {
+      root: {
+        ...squircleCorner,
+      },
+    },
+  },
+  MuiOutlinedInput: {
+    styleOverrides: {
+      root: {
+        ...squircleCorner,
+        '& .MuiOutlinedInput-notchedOutline': squircleCorner,
+      },
+    },
+  },
+  MuiFilledInput: {
+    styleOverrides: {
+      root: {
+        ...squircleCorner,
+      },
+    },
+  },
+  MuiTooltip: {
+    styleOverrides: {
+      tooltip: {
+        ...squircleCorner,
+      },
+    },
+  },
+  MuiAccordion: {
+    styleOverrides: {
+      root: {
+        ...squircleCorner,
+      },
+    },
+  },
+  MuiAlert: {
+    styleOverrides: {
+      root: {
+        ...squircleCorner,
       },
     },
   },
