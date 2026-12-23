@@ -89,7 +89,7 @@ export const McpConnections: React.FC = () => {
               </Typography>
             </Box>
           </AccordionSummary>
-          <AccordionDetails id={`mcp-connection-${row.id}-details`}>
+          <AccordionDetails>
             <Stack spacing={2}>
               <Box>
                 <Typography variant="subtitle2" sx={{fontWeight: 'bold', mb: 0.5}}>

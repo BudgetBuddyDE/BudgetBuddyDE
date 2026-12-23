@@ -59,6 +59,14 @@ it('renders one accordion per connection with scopes first and summary chips', a
   expect(firstSummary).toHaveAttribute('aria-expanded', 'false');
   expect(secondSummary).toHaveAttribute('aria-expanded', 'false');
 
+  const firstControls = firstSummary.getAttribute('aria-controls');
+  const secondControls = secondSummary.getAttribute('aria-controls');
+  expect(firstControls).toBeTruthy();
+  expect(secondControls).toBeTruthy();
+  expect(firstControls).not.toBe(secondControls);
+  expect(document.querySelectorAll(`[id="${firstControls}"]`)).toHaveLength(1);
+  expect(document.querySelectorAll(`[id="${secondControls}"]`)).toHaveLength(1);
+
   fireEvent.click(firstSummary);
   expect(firstSummary).toHaveAttribute('aria-expanded', 'true');
   expect(secondSummary).toHaveAttribute('aria-expanded', 'false');
