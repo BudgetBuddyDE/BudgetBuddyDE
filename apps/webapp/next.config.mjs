@@ -51,6 +51,16 @@ const nextConfig = {
   },
   async redirects() {
     return [
+      {
+        source: '/settings/api-keys',
+        destination: '/settings/api',
+        permanent: false,
+      },
+      {
+        source: '/settings/mcp',
+        destination: '/settings/api',
+        permanent: false,
+      },
       // Basic app redirects
       {
         source: '/',

@@ -1,7 +1,7 @@
 import {expect, it, vi} from 'vite-plus/test';
 import ConsentPage from '@/app/(auth)/oauth/consent/page';
-import ConnectionsPage from '@/app/(dashboard)/settings/mcp/page';
 import {authClient} from '@/authClient';
+import {McpConnections} from '@/components/User/Mcp';
 import {fireEvent, render, screen, waitFor} from '@/test/testing-library';
 
 const client = {
@@ -25,6 +25,8 @@ it.each([true, false])('sends the user decision %s for the signed request', asyn
   render(<ConsentPage />);
   await screen.findByText('Example Client');
   expect(screen.getByText('Read attachments and download links')).toBeInTheDocument();
+  expect(screen.getByText('mcp:attachments')).toBeInTheDocument();
+  expect(screen.getByText('offline_access')).toBeInTheDocument();
   expect(screen.getByText(/user@example.org/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', {name: accept ? 'Allow' : 'Deny'}));
   expect(authClient.oauth2.consent).toHaveBeenCalledWith({accept});
@@ -36,8 +38,12 @@ it('keeps the connection on failure and removes it after successful revocation',
     .mockResolvedValueOnce({data: [client], error: null})
     .mockRejectedValueOnce(new Error())
     .mockResolvedValueOnce({data: {revoked: true}, error: null});
-  render(<ConnectionsPage />);
-  fireEvent.click(await screen.findByRole('button', {name: 'Revoke'}));
+  render(<McpConnections />);
+  fireEvent.click(await screen.findByText('MCP connections'));
+  expect(await screen.findByText('Example Client')).toBeInTheDocument();
+  expect(screen.getByText('mcp:attachments')).toBeInTheDocument();
+  expect(screen.getByText('offline_access')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', {name: 'Revoke'}));
   await screen.findByText('Request failed. Please try again.');
   fireEvent.click(screen.getByRole('button', {name: 'Revoke'}));
   await waitFor(() => expect(screen.queryByText('Example Client')).toBeNull());

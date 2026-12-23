@@ -38,7 +38,7 @@ export const RegisterDefaultCommands: React.FC = () => {
         label: t('openApiKeys'),
         section: t('settingsSection'),
         icon: <VpnKeyRounded />,
-        onSelect: () => router.push('/settings/api-keys'),
+        onSelect: () => router.push('/settings/api'),
       },
       {
         id: 'logout',

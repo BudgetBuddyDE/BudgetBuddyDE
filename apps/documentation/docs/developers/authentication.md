@@ -37,7 +37,7 @@ The Better Auth API-key plugin (`@better-auth/api-key`) is configured with:
 - A rate limit of half the authentication request limit over the same window.
 - Permissions are currently an empty default set with a TODO for scoped permissions, meaning keys act with full account access.
 
-Keys are created and revoked in the web app under Settings → API keys; key metadata is included in auth data exports, but secret values never are.
+Keys are created and revoked in the web app under Settings → API & MCP; key metadata is included in auth data exports, but secret values never are.
 
 ### API-key request counting
 

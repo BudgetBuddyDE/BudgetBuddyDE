@@ -4,11 +4,11 @@ description: Connect scripts and AI assistants to your BudgetBuddy data.
 icon: KeyRound
 ---
 
-API keys give external clients access to your account without sharing your password. They are managed under **Settings → API keys** and can be used with the REST API and with the standalone MCP endpoint, for example to connect an AI assistant.
+API keys give external clients access to your account without sharing your password. They are managed under **Settings → API & MCP** and can be used with the REST API and with the standalone MCP endpoint, for example to connect an AI assistant.
 
 ## Create an API key
 
-1. Open **Settings → API keys** and create a new key.
+1. Open **Settings → API & MCP** and create a new key.
 2. Give it a name; names are required and help you recognize what the key is used for.
 3. Copy the key immediately: it is shown only once. Keys start with the prefix `bb-`.
 
@@ -32,7 +32,7 @@ A runnable example is included in the repository: [`examples/api-key-client`](ht
 
 ## Use with MCP
 
-Connect to `https://mcp.budget-buddy.de/mcp` or your instance’s MCP URL (locally `http://localhost:8070/mcp`). For OAuth, sign in, check the client and callback address and approve only the requested access you need. Remove a grant under **Settings → MCP connections** to immediately block further calls and refreshes. Previously issued download links expire normally.
+Connect to `https://mcp.budget-buddy.de/mcp` or your instance’s MCP URL (locally `http://localhost:8070/mcp`). For OAuth, sign in, check the client and callback address and approve only the requested access you need. Remove a grant under **Settings → API & MCP** to immediately block further calls and refreshes. Previously issued download links expire normally.
 
 For API-key clients use either header. Keys grant all tools.
 
