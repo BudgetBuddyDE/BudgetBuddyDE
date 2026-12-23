@@ -5,6 +5,7 @@ import {Box, type BoxProps, Button, type ButtonProps, Stack, Typography} from '@
 import {useTranslations} from 'next-intl';
 import React from 'react';
 import {Card} from '@/components/Card';
+import {squircleCorner} from '@/theme/General/shape';
 
 export type NoResultsVariant = 'empty' | 'filtered' | 'create';
 
@@ -80,6 +81,7 @@ export const NoResults: React.FC<NoResultsProps> = ({
           alignItems: 'center',
           backgroundColor: 'action.hover',
           borderRadius: 1.5,
+          ...squircleCorner,
           color: 'text.primary',
           display: 'flex',
           height: 44,

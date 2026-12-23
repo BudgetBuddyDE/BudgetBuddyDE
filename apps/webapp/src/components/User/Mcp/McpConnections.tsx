@@ -1,11 +1,24 @@
 'use client';
 
 import type {McpScope} from '@budgetbuddyde/api';
+import {WarningRounded} from '@mui/icons-material';
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
-import {Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Stack, Typography} from '@mui/material';
+import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
+  Alert,
+  Box,
+  Button,
+  Divider,
+  Stack,
+  Typography,
+} from '@mui/material';
 import {useTranslations} from 'next-intl';
 import {useEffect, useState} from 'react';
 import {authClient} from '@/authClient';
+import {Card} from '@/components/Card';
+import {Formatter} from '@/utils/Formatter';
 import {McpScopeChips} from './McpScopeChips';
 import {McpScopeList} from './McpScopeList';
 
@@ -56,59 +69,80 @@ export const McpConnections: React.FC = () => {
 
   return (
     <Stack spacing={2} sx={{overflowWrap: 'anywhere'}}>
-      <Box>
-        <Typography variant="subtitle1" component="h2" sx={{fontWeight: 'bold'}}>
-          {t('title')}
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          {t('description')}
-        </Typography>
-      </Box>
-      {rows?.some(row => row.scopes.includes('mcp:attachments')) && <Alert severity="info">{t('expiry')}</Alert>}
-      {failed && (
-        <Alert severity="error" action={<Button onClick={() => setVersion(v => v + 1)}>{t('retry')}</Button>}>
-          {t('error')}
-        </Alert>
-      )}
-      {rows?.length === 0 && <Typography>{t('empty')}</Typography>}
-      {rows?.map(row => (
-        <Accordion
-          disableGutters
-          key={row.id}
-          sx={{'&:before': {display: 'none'}, borderRadius: 2, boxShadow: 'unset'}}
-        >
-          <AccordionSummary
-            id={`mcp-connection-${row.id}-header`}
-            aria-controls={`mcp-connection-${row.id}-details`}
-            expandIcon={<ExpandMoreRounded />}
-          >
-            <Box>
-              <Typography variant="h6">{row.name ?? row.clientId}</Typography>
-              <Typography variant="body2" color="text.secondary">
-                {row.clientId} · {new Date(row.createdAt).toLocaleString()}
-              </Typography>
-            </Box>
-          </AccordionSummary>
-          <AccordionDetails>
-            <Stack spacing={2}>
-              <Box>
-                <Typography variant="subtitle2" sx={{fontWeight: 'bold', mb: 0.5}}>
-                  {t('scopes')}
-                </Typography>
-                <McpScopeList scopes={row.scopes} />
-              </Box>
-              <Box>
-                <Button color="error" disabled={pending} onClick={() => revoke(row.id)}>
-                  {t('revoke')}
+      <Card>
+        <Card.Header>
+          <Stack>
+            <Card.Title component="h2">
+              {t('title')} ({rows?.length})
+            </Card.Title>
+            <Card.Subtitle component="p">{t('description')}</Card.Subtitle>
+          </Stack>
+        </Card.Header>
+        <Card.Body>
+          {rows?.some(row => row.scopes.includes('mcp:attachments')) && (
+            <Alert severity="info" sx={{mb: 1}}>
+              {t('expiry')}
+            </Alert>
+          )}
+          {failed && (
+            <Alert
+              severity="error"
+              action={
+                <Button onClick={() => setVersion(v => v + 1)} sx={{mb: 1}}>
+                  {t('retry')}
                 </Button>
-              </Box>
-              <Box>
-                <McpScopeChips scopes={row.scopes} />
-              </Box>
-            </Stack>
-          </AccordionDetails>
-        </Accordion>
-      ))}
+              }
+            >
+              {t('error')}
+            </Alert>
+          )}
+          {rows?.length === 0 && <Typography>{t('empty')}</Typography>}
+          {rows?.map(row => (
+            <Accordion
+              disableGutters
+              key={row.id}
+              sx={{'&:before': {display: 'none'}, borderRadius: 2, boxShadow: 'unset'}}
+            >
+              <AccordionSummary
+                id={`mcp-connection-${row.id}-header`}
+                aria-controls={`mcp-connection-${row.id}-details`}
+                expandIcon={<ExpandMoreRounded />}
+              >
+                <Box>
+                  <Typography variant="h6">{row.name ?? row.clientId}</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {row.clientId} · {Formatter.date.formatWithPattern(row.createdAt, 'dd.MM.yyyy HH:mm')}
+                  </Typography>
+                </Box>
+              </AccordionSummary>
+              <AccordionDetails>
+                <Stack spacing={2}>
+                  <Box>
+                    <Typography variant="subtitle2" sx={{fontWeight: 'bold', mb: 0.5}}>
+                      {t('scopes')}
+                    </Typography>
+                    <McpScopeList scopes={row.scopes} />
+                  </Box>
+                  <Divider />
+                  <Box>
+                    <McpScopeChips scopes={row.scopes} />
+                  </Box>
+                  <Box>
+                    <Button
+                      color="warning"
+                      disabled={pending}
+                      startIcon={<WarningRounded />}
+                      onClick={() => revoke(row.id)}
+                    >
+                      {t('revoke')}
+                    </Button>
+                  </Box>
+                </Stack>
+              </AccordionDetails>
+            </Accordion>
+          ))}
+        </Card.Body>
+      </Card>
     </Stack>
   );
 };

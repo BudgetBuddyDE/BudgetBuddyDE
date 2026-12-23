@@ -32,6 +32,17 @@ it.each([true, false])('sends the user decision %s for the signed request', asyn
   expect(authClient.oauth2.consent).toHaveBeenCalledWith({accept});
   await screen.findByRole('alert');
 });
+it('keeps the card title as level-two heading and subtitle as paragraph', () => {
+  vi.mocked(authClient.$fetch).mockResolvedValueOnce({data: [], error: null});
+  render(<McpConnections />);
+
+  const heading = screen.getByRole('heading', {level: 2, name: /MCP connections/});
+  expect(heading.tagName).toBe('H2');
+  const subtitle = screen.getByText('Manage apps and assistants connected through MCP.');
+  expect(subtitle.tagName).toBe('P');
+  expect(screen.queryByRole('heading', {name: 'Manage apps and assistants connected through MCP.'})).toBeNull();
+});
+
 it('keeps the connection on failure and removes it after successful revocation', async () => {
   const fetch = vi.mocked(authClient.$fetch);
   fetch

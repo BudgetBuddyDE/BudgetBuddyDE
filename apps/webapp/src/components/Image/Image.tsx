@@ -2,6 +2,7 @@
 
 import {type SxProps, styled, type Theme} from '@mui/material';
 import NextImage, {type ImageProps} from 'next/image';
+import {squircleCorner} from '@/theme/General/shape';
 
 export type ImageComponentProps = Omit<ImageProps, 'alt' | 'width' | 'height'> & {
   alt?: string;
@@ -18,7 +19,7 @@ function NextImageBase({alt = '', width, height, fill, ...props}: ImageComponent
 
 export const Image = styled(NextImageBase)(({theme}) => ({
   borderRadius: `${theme.shape.borderRadius}px`,
-  cornerShape: 'squircle',
+  ...squircleCorner,
   // objectFit: 'cover',
   // aspectRatio: '1 / 1',
 }));

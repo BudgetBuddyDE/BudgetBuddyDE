@@ -578,7 +578,7 @@
     "noAttachments": "Es wurden noch keine Anhänge hinzugefügt"
   },
   "Mcp": {
-    "expiry": "Bereits ausgestellte Downloadlinks bleiben bis zu ihrem Ablauf gültig.",
+    "expiry": "Bereits ausgestellte Downloadlinks für Dateien bleiben bis zu ihrem Ablauf gültig.",
     "title": "MCP-Verbindungen",
     "description": "Verwalte Apps und Assistenten, die über MCP verbunden sind.",
     "scopes": "Berechtigungen",
