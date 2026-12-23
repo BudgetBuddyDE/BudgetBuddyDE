@@ -39,7 +39,7 @@ describe('safe auth log fields', () => {
       upstreamStatus: 200,
       delegationTtlSeconds: 30,
       requiredScope: 'mcp:tools mcp:read',
-      scopes: 'mcp:tools mcp:read',
+      scopes: 'mcp:tools mcp:read offline_access',
       arbitrary: 'private',
       cookie: 'private-cookie',
     });
@@ -62,7 +62,7 @@ describe('safe auth log fields', () => {
       upstreamStatus: 200,
       delegationTtlSeconds: 30,
       requiredScope: 'mcp:tools mcp:read',
-      scopes: 'mcp:tools mcp:read',
+      scopes: 'mcp:tools mcp:read offline_access',
       msg: 'MCP auth exchange completed',
     });
     expect(records[0]).not.toHaveProperty('arbitrary');

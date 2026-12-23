@@ -92,7 +92,7 @@ const authEnums: Record<string, ReadonlySet<string>> = {
   authLevel: new Set(['debug', 'info', 'warn', 'error']),
 };
 const authScopes =
-  /^mcp:(?:tools|read|write|destructive|attachments)(?: mcp:(?:tools|read|write|destructive|attachments))*$/;
+  /^(?:mcp:(?:tools|read|write|destructive|attachments)|offline_access)(?: (?:mcp:(?:tools|read|write|destructive|attachments)|offline_access))*$/;
 const numericFields = new Set([
   'durationMs',
   'responseCode',
