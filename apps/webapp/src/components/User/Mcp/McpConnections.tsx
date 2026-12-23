@@ -2,20 +2,11 @@
 
 import type {McpScope} from '@budgetbuddyde/api';
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
-import {
-  Accordion,
-  AccordionDetails,
-  AccordionSummary,
-  Alert,
-  Box,
-  Button,
-  Paper,
-  Stack,
-  Typography,
-} from '@mui/material';
+import {Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Stack, Typography} from '@mui/material';
 import {useTranslations} from 'next-intl';
 import {useEffect, useState} from 'react';
 import {authClient} from '@/authClient';
+import {McpScopeChips} from './McpScopeChips';
 import {McpScopeList} from './McpScopeList';
 
 export type McpConnection = {
@@ -64,32 +55,42 @@ export const McpConnections: React.FC = () => {
   }
 
   return (
-    <Accordion disableGutters sx={{'&:before': {display: 'none'}, borderRadius: 2, boxShadow: 'unset'}}>
-      <AccordionSummary expandIcon={<ExpandMoreRounded />}>
-        <Box>
-          <Typography variant="subtitle1" component="h2" sx={{fontWeight: 'bold'}}>
-            {t('title')}
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            {t('description')}
-          </Typography>
-        </Box>
-      </AccordionSummary>
-      <AccordionDetails>
-        <Stack spacing={2}>
-          {rows?.some(row => row.scopes.includes('mcp:attachments')) && <Alert severity="info">{t('expiry')}</Alert>}
-          {failed && (
-            <Alert severity="error" action={<Button onClick={() => setVersion(v => v + 1)}>{t('retry')}</Button>}>
-              {t('error')}
-            </Alert>
-          )}
-          {rows?.length === 0 && <Typography>{t('empty')}</Typography>}
-          {rows?.map(row => (
-            <Stack component={Paper} variant="outlined" key={row.id} sx={{p: 2, overflowWrap: 'anywhere'}} spacing={1}>
+    <Stack spacing={2} sx={{overflowWrap: 'anywhere'}}>
+      <Box>
+        <Typography variant="subtitle1" component="h2" sx={{fontWeight: 'bold'}}>
+          {t('title')}
+        </Typography>
+        <Typography variant="body2" color="text.secondary">
+          {t('description')}
+        </Typography>
+      </Box>
+      {rows?.some(row => row.scopes.includes('mcp:attachments')) && <Alert severity="info">{t('expiry')}</Alert>}
+      {failed && (
+        <Alert severity="error" action={<Button onClick={() => setVersion(v => v + 1)}>{t('retry')}</Button>}>
+          {t('error')}
+        </Alert>
+      )}
+      {rows?.length === 0 && <Typography>{t('empty')}</Typography>}
+      {rows?.map(row => (
+        <Accordion
+          disableGutters
+          key={row.id}
+          sx={{'&:before': {display: 'none'}, borderRadius: 2, boxShadow: 'unset'}}
+        >
+          <AccordionSummary
+            id={`mcp-connection-${row.id}-header`}
+            aria-controls={`mcp-connection-${row.id}-details`}
+            expandIcon={<ExpandMoreRounded />}
+          >
+            <Box>
               <Typography variant="h6">{row.name ?? row.clientId}</Typography>
               <Typography variant="body2" color="text.secondary">
                 {row.clientId} · {new Date(row.createdAt).toLocaleString()}
               </Typography>
+            </Box>
+          </AccordionSummary>
+          <AccordionDetails>
+            <Stack spacing={2}>
               <Box>
                 <Typography variant="subtitle2" sx={{fontWeight: 'bold', mb: 0.5}}>
                   {t('scopes')}
@@ -101,10 +102,13 @@ export const McpConnections: React.FC = () => {
                   {t('revoke')}
                 </Button>
               </Box>
+              <Box>
+                <McpScopeChips scopes={row.scopes} />
+              </Box>
             </Stack>
-          ))}
-        </Stack>
-      </AccordionDetails>
-    </Accordion>
+          </AccordionDetails>
+        </Accordion>
+      ))}
+    </Stack>
   );
 };
