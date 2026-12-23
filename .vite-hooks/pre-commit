@@ -6,4 +6,4 @@ if [ -n "$CI" ] || [ "$GITHUB_ACTIONS" = "true" ]; then
 fi
 
 vp staged
-turbo run typecheck
+turbo run typecheck --ui=stream --output-logs=full --log-order=grouped
