@@ -1,8 +1,9 @@
 'use client';
 
 import type {McpScope} from '@budgetbuddyde/api';
-import {Box, Chip} from '@mui/material';
+import {Box} from '@mui/material';
 import {useTranslations} from 'next-intl';
+import {McpScopeChip} from './McpScopeChip';
 
 export type McpScopeChipsProps = {
   scopes: readonly McpScope[];
@@ -18,7 +19,7 @@ export const McpScopeChips: React.FC<McpScopeChipsProps> = ({scopes}) => {
     >
       {scopes.map(scope => (
         <Box component="li" key={scope}>
-          <Chip label={scope} size="small" variant="outlined" title={t(scope)} />
+          <McpScopeChip scope={scope} />
         </Box>
       ))}
     </Box>

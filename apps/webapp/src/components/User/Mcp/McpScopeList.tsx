@@ -3,6 +3,7 @@
 import type {McpScope} from '@budgetbuddyde/api';
 import {Box, Stack, Typography} from '@mui/material';
 import {useTranslations} from 'next-intl';
+import {McpScopeChip} from './McpScopeChip';
 
 export type McpScopeListProps = {
   scopes: readonly McpScope[];
@@ -15,19 +16,7 @@ export const McpScopeList: React.FC<McpScopeListProps> = ({scopes}) => {
       {scopes.map(scope => (
         <Box component="li" key={scope}>
           <Stack direction="row" spacing={1} sx={{alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5}}>
-            <Box
-              component="code"
-              sx={{
-                px: 0.75,
-                py: 0.25,
-                borderRadius: 0.75,
-                bgcolor: 'action.hover',
-                fontFamily: 'monospace',
-                fontSize: '0.75rem',
-              }}
-            >
-              {scope}
-            </Box>
+            <McpScopeChip scope={scope} />
             <Typography variant="body2">{t(scope)}</Typography>
           </Stack>
         </Box>
