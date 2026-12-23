@@ -165,10 +165,8 @@
     "transactions": "Transactions",
     "recurringPayment": "Recurring payment",
     "recurringPayments": "Recurring payments",
-    "recurringpayments": "Recurring payments",
     "paymentMethod": "Payment method",
     "paymentMethods": "Payment methods",
-    "paymentmethods": "Payment methods",
     "category": "Category",
     "categories": "Categories",
     "budget": "Budget",
@@ -176,8 +174,7 @@
     "attachment": "Attachment",
     "attachments": "Attachments",
     "apiKey": "API key",
-    "apiKeys": "API keys",
-    "apikeys": "API keys"
+    "apiKeys": "API keys"
   },
   "BatchDialog": {
     "validationErrors": "Validation errors",

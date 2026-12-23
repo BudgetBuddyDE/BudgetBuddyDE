@@ -152,9 +152,7 @@
   "DrawerLinks": {
     "transactions": "Transaktionen",
     "recurringPayments": "Wiederkehrende Zahlungen",
-    "recurringpayments": "Wiederkehrende Zahlungen",
     "paymentMethods": "Zahlungsmethoden",
-    "paymentmethods": "Zahlungsmethoden",
     "categories": "Kategorien",
     "attachments": "Anhänge"
   },
@@ -176,8 +174,7 @@
     "attachment": "Anhang",
     "attachments": "Anhänge",
     "apiKey": "API-Schlüssel",
-    "apiKeys": "API-Schlüssel",
-    "apikeys": "API-Schlüssel"
+    "apiKeys": "API-Schlüssel"
   },
   "BatchDialog": {
     "validationErrors": "Validierungsfehler",
