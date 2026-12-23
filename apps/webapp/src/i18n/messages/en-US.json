@@ -507,7 +507,7 @@
     "noAttachments": "No attachments have been added yet"
   },
   "Mcp": {
-    "expiry": "Previously issued download links remain valid until they expire.",
+    "expiry": "Previously issued download links for files remain valid until they expire.",
     "title": "MCP connections",
     "description": "Manage apps and assistants connected through MCP.",
     "scopes": "Permissions",
