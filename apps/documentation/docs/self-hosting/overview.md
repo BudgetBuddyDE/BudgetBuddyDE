@@ -16,12 +16,11 @@ A BudgetBuddy instance consists of a web app and a backend with integrated authe
 
 ## Infrastructure
 
-| Component                    | Default port | Purpose                                                          |
-| ---------------------------- | ------------ | ---------------------------------------------------------------- |
-| PostgreSQL 16                | 5432         | Auth and domain schemas in one database.                         |
-| Redis 7                      | 6379         | Optional session storage, response cache, and rate limiting.     |
-| S3-compatible object storage | N/A          | Attachment files, required for attachment uploads.               |
-| Drizzle Gateway              | 4983         | Optional remote Drizzle Studio, included in development Compose. |
+| Component                    | Default port | Purpose                                                      |
+| ---------------------------- | ------------ | ------------------------------------------------------------ |
+| PostgreSQL 16                | 5432         | Auth and domain schemas in one database.                     |
+| Redis 7                      | 6379         | Optional session storage, response cache, and rate limiting. |
+| S3-compatible object storage | N/A          | Attachment files, required for attachment uploads.           |
 
 ## How the pieces interact
 

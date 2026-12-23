@@ -1,16 +1,4 @@
-import {
-  bucket,
-  database,
-  defineRailway,
-  github,
-  group,
-  image,
-  preserve,
-  project,
-  ref,
-  service,
-  volume,
-} from 'railway/iac';
+import {bucket, database, defineRailway, github, group, preserve, project, ref, service} from 'railway/iac';
 
 const singleReplica = {
   runtime: 'V2',
@@ -49,7 +37,7 @@ function workspace(name: 'backend' | 'mcp' | 'webapp') {
   };
 }
 
-export default defineRailway(ctx => {
+export default defineRailway(_ctx => {
   const mcpUrl = 'https://mcp.budget-buddy.de/mcp';
   // Match the deployed images and data directories instead of using SDK defaults.
   const pg = {
@@ -105,12 +93,6 @@ export default defineRailway(ctx => {
   });
   Postgres.deploy = {multiRegionConfig: {'europe-west4-drams3a': {numReplicas: 1}}};
   Postgres.networking = {privateNetworkEndpoint: 'postgres-28e75824', tcpProxies: {'5432': {}}};
-  const drizzleGatewayVolume = volume('drizzle-gateway-volume', {
-    alerts: {usage: {'100': {}, '80': {}, '95': {}}},
-    allowOnlineResize: true,
-    region: 'europe-west4-drams3a',
-    sizeMB: 50000,
-  });
   const attachments = bucket('attachments', {region: 'ams'});
   const Documentation = service('Documentation', {
     source: BudgetBuddyDE,
@@ -203,17 +185,6 @@ export default defineRailway(ctx => {
       OTEL_SERVICE_NAME: preserve(),
     },
   });
-  const DrizzleGateway = service('Drizzle Gateway', {
-    source: image('ghcr.io/drizzle-team/gateway:latest'),
-    build: {builder: 'RAILPACK'},
-    healthcheck: '/health',
-    replicas: {'europe-west4-drams3a': 1},
-    deploy: {sleepApplication: true},
-    domains: ['db.gateway.budget-buddy.de'],
-    networking: {privateNetworkEndpoint: 'drizzle-gateway'},
-    volumeMounts: {'/app': drizzleGatewayVolume},
-    env: {MAIN_DB_URL: preserve(), MASTERPASS: preserve()},
-  });
   const MCP = service('MCP', {
     source: BudgetBuddyDE,
     ...workspace('mcp'),
@@ -246,6 +217,6 @@ export default defineRailway(ctx => {
   return project('App', {
     id: '8674d031-2d42-49d5-b756-bcc2cfcc2b47',
     variables: {managed: true},
-    resources: [PostgresTest, DrizzleGateway, drizzleGatewayVolume, Services, Storage, Apps, Persistence],
+    resources: [PostgresTest, Services, Storage, Apps, Persistence],
   });
 });

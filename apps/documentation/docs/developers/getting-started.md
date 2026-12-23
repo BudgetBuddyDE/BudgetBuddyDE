@@ -7,7 +7,7 @@ icon: Terminal
 ## Prerequisites
 
 - **Node.js 24.21.0** and **pnpm as pinned by `packageManager`**
-- **Docker** for PostgreSQL 16, Redis 7, and the Drizzle Gateway
+- **Docker** for PostgreSQL 16 and Redis 7
 - A `.env` file per workspace, copied from the matching `.env.example` (see [Installation](/self-hosting/installation#3-create-environment-files))
 
 ## Setup
