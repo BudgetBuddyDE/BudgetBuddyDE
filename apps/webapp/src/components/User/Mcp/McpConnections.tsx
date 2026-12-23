@@ -72,10 +72,10 @@ export const McpConnections: React.FC = () => {
       <Card>
         <Card.Header>
           <Stack>
-            <Card.Title>
+            <Card.Title component="h2">
               {t('title')} ({rows?.length})
             </Card.Title>
-            <Card.Subtitle>{t('description')}</Card.Subtitle>
+            <Card.Subtitle component="p">{t('description')}</Card.Subtitle>
           </Stack>
         </Card.Header>
         <Card.Body>
