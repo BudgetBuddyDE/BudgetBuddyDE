@@ -5,7 +5,8 @@ import {authClient} from '@/authClient';
 import {Card} from '@/components/Card';
 import {ErrorAlert} from '@/components/ErrorAlert';
 import {logger} from '@/logger';
-import {AccountList, createAccountListItems} from './AccountList';
+import {AccountList} from './AccountList';
+import {createAccountListItems} from './accountListItems';
 
 export const UserAccounts = async () => {
   const [t, format] = await Promise.all([getTranslations('UserAccounts'), getFormatter()]);

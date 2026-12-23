@@ -6,7 +6,8 @@ import {Card} from '@/components/Card';
 import {ErrorAlert} from '@/components/ErrorAlert';
 import {logger} from '@/logger';
 import {RevokeSessionsButton} from './RevokeSessionsBtn';
-import {createSessionListItems, SessionList} from './SessionList';
+import {SessionList} from './SessionList';
+import {createSessionListItems} from './sessionListItems';
 
 export const UserSessions = async () => {
   const [t, format] = await Promise.all([getTranslations('UserSessions'), getFormatter()]);

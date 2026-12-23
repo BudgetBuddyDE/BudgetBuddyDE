@@ -2,7 +2,8 @@ import {describe, expect, it, vi} from 'vite-plus/test';
 import {authClient, revalidateSession} from '@/authClient';
 import {SnackbarProvider} from '@/components/Snackbar';
 import {fireEvent, render, screen, waitFor} from '@/test/testing-library';
-import {AccountList, createAccountListItems} from './AccountList';
+import {AccountList} from './AccountList';
+import {createAccountListItems} from './accountListItems';
 
 const formatDate = (date: Date) => date.toISOString().slice(0, 10);
 

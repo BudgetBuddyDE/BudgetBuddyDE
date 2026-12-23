@@ -2,38 +2,13 @@
 
 import DeleteRounded from '@mui/icons-material/DeleteRounded';
 import {Button, Divider, IconButton, List, ListItem, ListItemText, Stack, Tooltip, Typography} from '@mui/material';
-import type {Session} from 'better-auth';
 import {useTranslations} from 'next-intl';
 import React from 'react';
 import {authClient, revalidateSession} from '@/authClient';
 import {NoResults} from '@/components/NoResults';
 import {useSnackbarContext} from '@/components/Snackbar';
 import {logger} from '@/logger';
-
-export type SessionListInput = Pick<Session, 'id' | 'token' | 'userAgent' | 'ipAddress' | 'createdAt' | 'expiresAt'>;
-
-export type SessionListItem = {
-  id: string;
-  token: string;
-  userAgent: string | null;
-  ipAddress: string | null;
-  createdAtLabel: string;
-  expiresAtLabel: string;
-};
-
-export function createSessionListItems(
-  sessions: readonly SessionListInput[],
-  formatDate: (date: Date) => string,
-): SessionListItem[] {
-  return sessions.map(session => ({
-    id: session.id,
-    token: session.token,
-    userAgent: session.userAgent ?? null,
-    ipAddress: session.ipAddress ?? null,
-    createdAtLabel: formatDate(new Date(session.createdAt)),
-    expiresAtLabel: formatDate(new Date(session.expiresAt)),
-  }));
-}
+import type {SessionListItem} from './sessionListItems';
 
 export type SessionListProps = {
   sessions: SessionListItem[];
