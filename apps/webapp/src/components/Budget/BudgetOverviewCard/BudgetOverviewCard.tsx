@@ -4,6 +4,7 @@ import {Box, Stack, Tooltip, Typography} from '@mui/material';
 import {useTranslations} from 'next-intl';
 import type React from 'react';
 import {Card} from '@/components/Card';
+import {squircleCorner} from '@/theme/General/shape';
 import {Formatter} from '@/utils/Formatter';
 import {useCurrencyPreference} from '@/utils/Formatter/PreferenceContext';
 
@@ -55,7 +56,14 @@ export const BudgetOverviewCard: React.FC<BudgetOverviewCardProps> = ({totalBudg
           <Box
             role="img"
             aria-label={t('progress')}
-            sx={{display: 'flex', height: 16, overflow: 'hidden', borderRadius: 1, bgcolor: 'action.hover'}}
+            sx={{
+              display: 'flex',
+              height: 16,
+              overflow: 'hidden',
+              borderRadius: 1,
+              ...squircleCorner,
+              bgcolor: 'action.hover',
+            }}
           >
             <Tooltip title={`${t('spent')} · ${Formatter.currency.formatBalance(spent, currency)}`}>
               <Box
@@ -89,7 +97,10 @@ export const BudgetOverviewCard: React.FC<BudgetOverviewCardProps> = ({totalBudg
           <Stack spacing={1} component="dl" sx={{m: 0, fontSize: '0.875rem'}}>
             <Stack direction="row" sx={{alignItems: 'center', justifyContent: 'space-between'}}>
               <Stack direction="row" spacing={1} sx={{alignItems: 'center'}}>
-                <Box aria-hidden sx={{width: 12, height: 12, borderRadius: 1, bgcolor: 'error.main'}} />
+                <Box
+                  aria-hidden
+                  sx={{width: 12, height: 12, borderRadius: 1, ...squircleCorner, bgcolor: 'error.main'}}
+                />
                 <Typography component="dt" color="text.secondary">
                   {t('spent')}
                 </Typography>
@@ -101,7 +112,10 @@ export const BudgetOverviewCard: React.FC<BudgetOverviewCardProps> = ({totalBudg
 
             <Stack direction="row" sx={{alignItems: 'center', justifyContent: 'space-between'}}>
               <Stack direction="row" spacing={1} sx={{alignItems: 'center'}}>
-                <Box aria-hidden sx={{width: 12, height: 12, borderRadius: 1, bgcolor: 'warning.main'}} />
+                <Box
+                  aria-hidden
+                  sx={{width: 12, height: 12, borderRadius: 1, ...squircleCorner, bgcolor: 'warning.main'}}
+                />
                 <Typography component="dt" color="text.secondary">
                   {t('upcomingExpenses')}
                 </Typography>
@@ -119,6 +133,7 @@ export const BudgetOverviewCard: React.FC<BudgetOverviewCardProps> = ({totalBudg
                     width: 12,
                     height: 12,
                     borderRadius: 1,
+                    ...squircleCorner,
                     bgcolor: isOverBudget ? 'error.main' : 'success.main',
                   }}
                 />
