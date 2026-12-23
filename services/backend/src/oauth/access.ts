@@ -95,7 +95,8 @@ async function authenticate({kind, credential}: z.infer<typeof McpCredential>): 
     try {
       session = await auth.api.getSession({headers: new Headers({'x-api-key': credential})});
     } catch (error) {
-      const failure = error as {statusCode?: number};
+      const failure = error as {statusCode?: number; body?: {code?: string}};
+      if (failure.body?.code === 'RATE_LIMITED') throw error;
       if (failure.statusCode === 401 || failure.statusCode === 403) return {ok: false, reason: 'invalid_credential'};
       throw error;
     }

@@ -244,6 +244,15 @@ it('logs exchange service, payload and upstream failures', async () => {
   expect(JSON.stringify(state.logs.error.mock.calls)).not.toContain('private database credential');
 });
 
+it('preserves rate-limit errors thrown during API-key lookup', async () => {
+  state.session.mockRejectedValueOnce({statusCode: 403, body: {code: 'RATE_LIMITED'}});
+  expect((await swap('key', 'api-key')).status).toBe(429);
+  expect(state.logs.warn).toHaveBeenCalledWith(
+    'MCP auth exchange rejected',
+    expect.objectContaining({authReason: 'rate_limited', upstreamStatus: 429, responseCode: 429}),
+  );
+});
+
 it('logs delegated token, grant and user failures', async () => {
   expect((await read('invalid')).status).toBe(401);
   expect(state.logs.warn).toHaveBeenCalledWith(
