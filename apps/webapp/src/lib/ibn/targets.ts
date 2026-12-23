@@ -54,7 +54,7 @@ export const IBN_TARGETS = {
     actions: ['create', 'delete'],
   },
   apiKey: {
-    route: '/settings/api-keys',
+    route: '/settings/api',
     label: 'API Key',
     pluralLabel: 'API Keys',
     actions: ['create', 'delete'],

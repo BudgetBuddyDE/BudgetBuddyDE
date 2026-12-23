@@ -41,7 +41,7 @@ describe('IBN URL contract', () => {
     );
     expectSerializedIntent(
       buildIntentHref({entity: 'apiKey', action: 'create'}),
-      '/settings/api-keys',
+      '/settings/api',
       'ibnEntity=apiKey&ibnAction=create',
     );
     expectSerializedIntent(

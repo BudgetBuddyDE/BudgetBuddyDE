@@ -540,7 +540,7 @@
   "CommandPalette": {
     "openDashboard": "Dashboard öffnen",
     "openSettings": "Einstellungen öffnen",
-    "openApiKeys": "API-Schlüssel öffnen",
+    "openApiKeys": "API & MCP öffnen",
     "logout": "Abmelden",
     "loggedOut": "Du wurdest abgemeldet.",
     "logoutFailed": "Abmeldung fehlgeschlagen. Bitte versuche es erneut.",
@@ -580,6 +580,8 @@
   "Mcp": {
     "expiry": "Bereits ausgestellte Downloadlinks bleiben bis zu ihrem Ablauf gültig.",
     "title": "MCP-Verbindungen",
+    "description": "Verwalte Apps und Assistenten, die über MCP verbunden sind.",
+    "scopes": "Berechtigungen",
     "ask": "Zugriff auf BudgetBuddyDE erlauben?",
     "account": "Angemeldet als",
     "callback": "Rücksprungadresse",
@@ -597,9 +599,8 @@
     "offline_access": "Zugriff ohne erneute Anmeldung verlängern"
   },
   "ProfileHeader": {
-    "mcp": "MCP-Verbindungen",
     "profile": "Profil",
-    "apiKeys": "API-Schlüssel"
+    "apiAndMcp": "API & MCP"
   },
   "PaymentMethodTable": {
     "batchName": "Name",
