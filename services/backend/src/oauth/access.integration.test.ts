@@ -173,6 +173,16 @@ it('logs exchange and delegation outcomes with safe auth fields', async () => {
   expect(JSON.stringify([state.logs.info.mock.calls, state.logs.debug.mock.calls])).not.toContain('private');
 });
 
+it('omits unknown API paths from delegated auth logs', async () => {
+  expect((await read('invalid', '/api/PrivateCredentialValue')).status).toBe(401);
+  expect(state.logs.warn.mock.calls.at(-1)?.[1]).not.toHaveProperty('route');
+  expect(JSON.stringify(state.logs.warn.mock.calls)).not.toContain('PrivateCredentialValue');
+  expect((await read('invalid', '/api/transactional')).status).toBe(401);
+  expect(state.logs.warn.mock.calls.at(-1)?.[1]).not.toHaveProperty('route');
+  expect((await read('invalid', '/api/transaction/123')).status).toBe(401);
+  expect(state.logs.warn.mock.calls.at(-1)?.[1]).toMatchObject({route: '/api/transaction'});
+});
+
 it('logs rejected exchanges and delegated scope denials safely', async () => {
   const invalid = 'private-invalid-credential';
   state.session.mockResolvedValueOnce(null);

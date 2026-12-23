@@ -35,7 +35,10 @@ type VerifyResult =
 const serviceId = 'budgetbuddy-mcp';
 const issuer = () => config.auth.baseUrl + '/api/auth';
 const audience = () => config.auth.baseUrl + '/api';
-const safeRoute = (path: string) => /^\/api\/[A-Za-z]+/.exec(path)?.[0];
+const safeRoute = (path: string) =>
+  /^\/api\/(?:transaction|category|budget|paymentMethod|recurringPayment|attachment|application|insights|preference)(?=\/|$)/.exec(
+    path,
+  )?.[0];
 
 function failureStage(reason: AuthFailureReason) {
   if (reason === 'expired_credential' || reason === 'invalid_claims') return 'token';
