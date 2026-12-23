@@ -21,7 +21,8 @@ export const authenticate: RequestHandler = async (req, res, next) => {
   const header = req.get('authorization') ?? '';
   const match = /^(Bearer|DPoP)\s+(\S+)$/i.exec(header);
   const credential = key || match?.[2];
-  const authMethod = key ? 'api-key' : credential ? 'oauth' : 'none';
+  const oauth = Boolean(credential && !key && (credential.includes('.') || match?.[1].toLowerCase() === 'dpop'));
+  const authMethod = !credential ? 'none' : oauth ? 'oauth' : 'api-key';
   const authScheme = key ? 'none' : match?.[1].toLowerCase() === 'dpop' ? 'dpop' : credential ? 'bearer' : 'none';
   res.locals.authMethod = authMethod;
   res.locals.authScheme = authScheme;
@@ -39,7 +40,6 @@ export const authenticate: RequestHandler = async (req, res, next) => {
     res.set('WWW-Authenticate', challenge).status(401).json({error: 'Unauthorized'});
     return;
   }
-  const oauth = !key && (credential.includes('.') || match?.[1].toLowerCase() === 'dpop');
   try {
     if (oauth) {
       const {validate} = await import('./oauth');

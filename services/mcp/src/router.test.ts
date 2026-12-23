@@ -165,6 +165,20 @@ it('prefers x-api-key and challenges unauthenticated callers', async () => {
   );
   expect(JSON.stringify([mocks.logger.info.mock.calls, mocks.logger.warn.mock.calls])).not.toContain('primary');
 });
+it('classifies bearer API keys as API-key credentials', async () => {
+  await start();
+  await request(rpc('tools/list'), {Authorization: 'Bearer bb-bearer-key'});
+  expect(mocks.exchange.mock.calls[0][0]).toEqual({kind: 'api-key', credential: 'bb-bearer-key'});
+  expect(mocks.logger.info).toHaveBeenCalledWith(
+    'MCP authentication succeeded',
+    expect.objectContaining({authMethod: 'api-key', authScheme: 'bearer'}),
+  );
+  await request(rpc('tools/call', {name: 'list_categories', arguments: {}}), {Authorization: 'Bearer bb-bearer-key'});
+  expect(mocks.logger.debug).toHaveBeenCalledWith(
+    'MCP tool authorized',
+    expect.objectContaining({authStage: 'scope', authMethod: 'api-key', tool: 'list_categories'}),
+  );
+});
 it('rejects invalid OAuth credentials on concurrent first use before exchange', async () => {
   await start();
   const responses = await Promise.all(
