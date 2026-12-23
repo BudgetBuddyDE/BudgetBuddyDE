@@ -1,12 +1,12 @@
 import {Stack} from '@mui/material';
 import {headers} from 'next/headers';
-import {getTranslations} from 'next-intl/server';
+import {getFormatter, getTranslations} from 'next-intl/server';
 import {authClient} from '@/authClient';
 import {Card} from '@/components/Card';
-import {AccountList} from './AccountList';
+import {AccountList, createAccountListItems} from './AccountList';
 
 export const UserAccounts = async () => {
-  const t = await getTranslations('UserAccounts');
+  const [t, format] = await Promise.all([getTranslations('UserAccounts'), getFormatter()]);
   const {data, error} = await authClient.listAccounts({
     fetchOptions: {
       headers: await headers(),
@@ -14,6 +14,9 @@ export const UserAccounts = async () => {
   });
 
   if (error) throw error;
+  const accounts = createAccountListItems(data ?? [], date =>
+    format.dateTime(date, {year: 'numeric', month: '2-digit', day: '2-digit'}),
+  );
   return (
     <Card sx={{px: 0}}>
       <Card.Header sx={{px: 2}}>
@@ -23,7 +26,7 @@ export const UserAccounts = async () => {
         </Stack>
       </Card.Header>
       <Card.Body>
-        <AccountList accounts={data ?? []} />
+        <AccountList accounts={accounts} />
       </Card.Body>
     </Card>
   );

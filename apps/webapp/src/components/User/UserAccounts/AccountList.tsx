@@ -8,18 +8,32 @@ import {authClient, revalidateSession} from '@/authClient';
 import {NoResults} from '@/components/NoResults';
 import {useSnackbarContext} from '@/components/Snackbar';
 import {logger} from '@/logger';
-import {Formatter} from '@/utils/Formatter';
+
+export type AccountListInput = {
+  id: string;
+  providerId: string;
+  createdAt: Date | string;
+};
+
+export type AccountListItem = {
+  id: string;
+  providerId: string;
+  createdAtLabel: string;
+};
+
+export function createAccountListItems(
+  accounts: readonly AccountListInput[],
+  formatDate: (date: Date) => string,
+): AccountListItem[] {
+  return accounts.map(account => ({
+    id: account.id,
+    providerId: account.providerId,
+    createdAtLabel: formatDate(new Date(account.createdAt)),
+  }));
+}
 
 export type AccountListProps = {
-  accounts: {
-    id: string;
-    accountId: string;
-    userId: string;
-    providerId: string;
-    scopes: string[];
-    createdAt: Date;
-    updatedAt: Date;
-  }[];
+  accounts: AccountListItem[];
 };
 
 export const AccountList: React.FC<AccountListProps> = ({accounts}) => {
@@ -59,7 +73,7 @@ export const AccountList: React.FC<AccountListProps> = ({accounts}) => {
       {accounts.map((account, idx, arr) => {
         const accountId = account.id;
         const providerId = account.providerId;
-        const createdAt = Formatter.date.format(account.createdAt);
+        const createdAt = account.createdAtLabel;
         return (
           <React.Fragment key={account.id}>
             <ListItem

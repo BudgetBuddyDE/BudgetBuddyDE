@@ -29,6 +29,7 @@ describe('request locale selection', () => {
     const requestResult = await createRequestConfig();
 
     expect(requestResult.locale).toBe('de-DE');
+    expect(requestResult.timeZone).toBe('UTC');
     expect(requestResult.messages).toHaveProperty('Preferences.languageGerman');
     expect(preferenceGet).toHaveBeenCalledWith({headers: {cookie: 'session=abc'}, cache: 'no-store'});
   });

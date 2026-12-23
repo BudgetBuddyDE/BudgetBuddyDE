@@ -9,10 +9,34 @@ import {authClient, revalidateSession} from '@/authClient';
 import {NoResults} from '@/components/NoResults';
 import {useSnackbarContext} from '@/components/Snackbar';
 import {logger} from '@/logger';
-import {Formatter} from '@/utils/Formatter';
+
+export type SessionListInput = Pick<Session, 'id' | 'token' | 'userAgent' | 'ipAddress' | 'createdAt' | 'expiresAt'>;
+
+export type SessionListItem = {
+  id: string;
+  token: string;
+  userAgent: string | null;
+  ipAddress: string | null;
+  createdAtLabel: string;
+  expiresAtLabel: string;
+};
+
+export function createSessionListItems(
+  sessions: readonly SessionListInput[],
+  formatDate: (date: Date) => string,
+): SessionListItem[] {
+  return sessions.map(session => ({
+    id: session.id,
+    token: session.token,
+    userAgent: session.userAgent ?? null,
+    ipAddress: session.ipAddress ?? null,
+    createdAtLabel: formatDate(new Date(session.createdAt)),
+    expiresAtLabel: formatDate(new Date(session.expiresAt)),
+  }));
+}
 
 export type SessionListProps = {
-  sessions: Session[];
+  sessions: SessionListItem[];
 };
 
 export const SessionList: React.FC<SessionListProps> = ({sessions}) => {
@@ -42,8 +66,8 @@ export const SessionList: React.FC<SessionListProps> = ({sessions}) => {
     <List disablePadding>
       {sessions.map((session, idx, arr) => {
         const token = session.token;
-        const createdAt = Formatter.date.format(session.createdAt);
-        const expiresAt = Formatter.date.format(session.expiresAt);
+        const createdAt = session.createdAtLabel;
+        const expiresAt = session.expiresAtLabel;
         const userAgent = session.userAgent || t('unknownUserAgent');
         const ipAddress = session.ipAddress || t('unknownIpAddress');
         const key = session.id || session.token || idx;

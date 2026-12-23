@@ -1,13 +1,13 @@
 import {Stack} from '@mui/material';
 import {headers} from 'next/headers';
-import {getTranslations} from 'next-intl/server';
+import {getFormatter, getTranslations} from 'next-intl/server';
 import {authClient} from '@/authClient';
 import {Card} from '@/components/Card';
 import {RevokeSessionsButton} from './RevokeSessionsBtn';
-import {SessionList} from './SessionList';
+import {createSessionListItems, SessionList} from './SessionList';
 
 export const UserSessions = async () => {
-  const t = await getTranslations('UserSessions');
+  const [t, format] = await Promise.all([getTranslations('UserSessions'), getFormatter()]);
   const {data, error} = await authClient.listSessions({
     fetchOptions: {
       headers: await headers(),
@@ -15,6 +15,9 @@ export const UserSessions = async () => {
   });
 
   if (error) throw error;
+  const sessions = createSessionListItems(data ?? [], date =>
+    format.dateTime(date, {year: 'numeric', month: '2-digit', day: '2-digit'}),
+  );
   return (
     <Card sx={{px: 0}}>
       <Card.Header sx={{px: 2}}>
@@ -24,7 +27,7 @@ export const UserSessions = async () => {
         </Stack>
       </Card.Header>
       <Card.Body>
-        <SessionList sessions={data} />
+        <SessionList sessions={sessions} />
       </Card.Body>
       <Card.Footer sx={{px: 2, display: 'flex', justifyContent: 'flex-end'}}>
         <RevokeSessionsButton />
