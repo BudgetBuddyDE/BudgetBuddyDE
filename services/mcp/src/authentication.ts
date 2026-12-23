@@ -85,7 +85,6 @@ export const authenticate: RequestHandler = async (req, res, next) => {
     identify(access.userPseudonym);
     res.locals.accessToken = access.accessToken;
     res.locals.scopes = access.scopes;
-    res.locals.scopeCount = access.scopes.length;
     authLogger.info('MCP authentication succeeded', {
       authStage: 'exchange',
       authMethod,
