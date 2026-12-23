@@ -2,17 +2,16 @@
 
 import DeleteRounded from '@mui/icons-material/DeleteRounded';
 import {Button, Divider, IconButton, List, ListItem, ListItemText, Stack, Tooltip, Typography} from '@mui/material';
-import type {Session} from 'better-auth';
 import {useTranslations} from 'next-intl';
 import React from 'react';
 import {authClient, revalidateSession} from '@/authClient';
 import {NoResults} from '@/components/NoResults';
 import {useSnackbarContext} from '@/components/Snackbar';
 import {logger} from '@/logger';
-import {Formatter} from '@/utils/Formatter';
+import type {SessionListItem} from './sessionListItems';
 
 export type SessionListProps = {
-  sessions: Session[];
+  sessions: SessionListItem[];
 };
 
 export const SessionList: React.FC<SessionListProps> = ({sessions}) => {
@@ -42,8 +41,8 @@ export const SessionList: React.FC<SessionListProps> = ({sessions}) => {
     <List disablePadding>
       {sessions.map((session, idx, arr) => {
         const token = session.token;
-        const createdAt = Formatter.date.format(session.createdAt);
-        const expiresAt = Formatter.date.format(session.expiresAt);
+        const createdAt = session.createdAtLabel;
+        const expiresAt = session.expiresAtLabel;
         const userAgent = session.userAgent || t('unknownUserAgent');
         const ipAddress = session.ipAddress || t('unknownIpAddress');
         const key = session.id || session.token || idx;

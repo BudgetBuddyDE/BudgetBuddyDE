@@ -27,6 +27,16 @@ const createIntentByEntity: Partial<Record<IntentEntity, Intent>> = {
   apiKey: {entity: 'apiKey', action: 'create'},
 };
 
+const pluralTranslationKeys = {
+  transaction: 'transactions',
+  recurringPayment: 'recurringPayments',
+  paymentMethod: 'paymentMethods',
+  category: 'categories',
+  budget: 'budgets',
+  attachment: 'attachments',
+  apiKey: 'apiKeys',
+} as const satisfies Record<IntentEntity, string>;
+
 const buildEntityIntent = (
   entity: IntentEntity,
   action: Extract<IntentAction, 'edit' | 'delete'>,
@@ -74,9 +84,8 @@ export const RegisterIntentCommands: React.FC = () => {
 
   React.useEffect(() => {
     const entityCommand = (entity: IntentEntity, action: IntentAction): Command => {
-      const config = IBN_TARGETS[entity];
       const entityLabel = entities(entity);
-      const pluralLabel = entities(config.pluralLabel.toLowerCase().replaceAll(' ', ''));
+      const pluralLabel = entities(pluralTranslationKeys[entity]);
       if (action === 'create' && entity !== 'attachment') {
         return {
           id: `ibn-${action}-${entity}`,

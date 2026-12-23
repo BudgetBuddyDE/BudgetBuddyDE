@@ -34,6 +34,7 @@ export async function createRequestConfig() {
   const locale = await resolveRequestLocale({preferenceLanguage, cookieLocale, acceptLanguage});
   return {
     locale,
+    timeZone: 'UTC',
     messages:
       locale === 'de-DE'
         ? (await import('./messages/de-DE.json')).default

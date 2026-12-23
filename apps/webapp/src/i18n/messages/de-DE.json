@@ -152,9 +152,7 @@
   "DrawerLinks": {
     "transactions": "Transaktionen",
     "recurringPayments": "Wiederkehrende Zahlungen",
-    "recurringpayments": "Wiederkehrende Zahlungen",
     "paymentMethods": "Zahlungsmethoden",
-    "paymentmethods": "Zahlungsmethoden",
     "categories": "Kategorien",
     "attachments": "Anhänge"
   },
@@ -176,8 +174,7 @@
     "attachment": "Anhang",
     "attachments": "Anhänge",
     "apiKey": "API-Schlüssel",
-    "apiKeys": "API-Schlüssel",
-    "apikeys": "API-Schlüssel"
+    "apiKeys": "API-Schlüssel"
   },
   "BatchDialog": {
     "validationErrors": "Validierungsfehler",
@@ -652,7 +649,8 @@
   },
   "UserAccounts": {
     "title": "Verknüpfte Konten",
-    "description": "Verwalte deine verknüpften Konten"
+    "description": "Verwalte deine verknüpften Konten",
+    "loadError": "Verknüpfte Konten konnten nicht geladen werden. Bitte erneut versuchen."
   },
   "AccountList": {
     "empty": "Keine verknüpften Konten gefunden.",
@@ -665,7 +663,8 @@
   },
   "UserSessions": {
     "title": "Benutzersitzungen",
-    "description": "Verwalte deine aktiven Sitzungen"
+    "description": "Verwalte deine aktiven Sitzungen",
+    "loadError": "Aktive Sitzungen konnten nicht geladen werden. Bitte erneut versuchen."
   },
   "SessionList": {
     "empty": "Keine aktiven Sitzungen gefunden.",
