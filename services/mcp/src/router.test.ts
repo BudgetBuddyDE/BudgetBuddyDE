@@ -26,7 +26,7 @@ const mocks = vi.hoisted(() => ({
   redisCall: vi.fn(),
   connectRedis: vi.fn(),
   exchange: vi.fn(),
-  logger: {info: vi.fn(), warn: vi.fn(), error: vi.fn(), child: vi.fn().mockReturnThis()},
+  logger: {info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), child: vi.fn().mockReturnThis()},
 }));
 vi.mock('./instrumentation', () => ({}));
 vi.mock('./config', () => ({config: mocks.config}));
@@ -110,7 +110,7 @@ it.each(['/health', '/.well-known/oauth-protected-resource', '/.well-known/oauth
     const response = await fetch(`${base}${path}?token=private`, {headers: {'X-Request-Id': 'public-test'}});
     expect(response.status).toBe(200);
     expect(response.headers.get('x-request-id')).toBe('public-test');
-    expect(mocks.logger.info).toHaveBeenCalledExactlyOnceWith('Request completed', {
+    expect(mocks.logger.debug).toHaveBeenCalledExactlyOnceWith('Request completed', {
       method: 'GET',
       responseCode: 200,
       durationMs: expect.any(Number),
@@ -136,8 +136,48 @@ it('prefers x-api-key and challenges unauthenticated callers', async () => {
   await start();
   await request(rpc('tools/list'), {'x-api-key': 'primary', authorization: 'Bearer secondary'});
   expect(mocks.exchange.mock.calls[0][0]).toEqual({kind: 'api-key', credential: 'primary'});
+  expect(mocks.logger.info).toHaveBeenCalledWith(
+    'MCP authentication succeeded',
+    expect.objectContaining({
+      authStage: 'exchange',
+      authMethod: 'api-key',
+      authScheme: 'none',
+      authOutcome: 'succeeded',
+      scopeCount: 3,
+      durationMs: expect.any(Number),
+    }),
+  );
+  expect(mocks.logger.debug).toHaveBeenCalledWith(
+    'MCP authentication exchange details',
+    expect.objectContaining({scopes: 'mcp:tools mcp:read mcp:write', scopeCount: 3}),
+  );
   const response = await request(rpc('tools/list'), {});
   expect(response.headers.get('www-authenticate')).toContain('/.well-known/oauth-protected-resource/mcp');
+  expect(mocks.logger.warn).toHaveBeenCalledWith(
+    'MCP authentication rejected',
+    expect.objectContaining({
+      authStage: 'credential',
+      authMethod: 'none',
+      authOutcome: 'rejected',
+      authReason: 'missing_credential',
+      responseCode: 401,
+    }),
+  );
+  expect(JSON.stringify([mocks.logger.info.mock.calls, mocks.logger.warn.mock.calls])).not.toContain('primary');
+});
+it('classifies bearer API keys as API-key credentials', async () => {
+  await start();
+  await request(rpc('tools/list'), {Authorization: 'Bearer bb-bearer-key'});
+  expect(mocks.exchange.mock.calls[0][0]).toEqual({kind: 'api-key', credential: 'bb-bearer-key'});
+  expect(mocks.logger.info).toHaveBeenCalledWith(
+    'MCP authentication succeeded',
+    expect.objectContaining({authMethod: 'api-key', authScheme: 'bearer'}),
+  );
+  await request(rpc('tools/call', {name: 'list_categories', arguments: {}}), {Authorization: 'Bearer bb-bearer-key'});
+  expect(mocks.logger.debug).toHaveBeenCalledWith(
+    'MCP tool authorized',
+    expect.objectContaining({authStage: 'scope', authMethod: 'api-key', tool: 'list_categories'}),
+  );
 });
 it('rejects invalid OAuth credentials on concurrent first use before exchange', async () => {
   await start();
@@ -149,6 +189,17 @@ it('rejects invalid OAuth credentials on concurrent first use before exchange', 
     expect(response.headers.get('www-authenticate')).toContain('invalid_token');
   }
   expect(mocks.exchange).not.toHaveBeenCalled();
+  expect(mocks.logger.warn).toHaveBeenCalledWith(
+    'MCP OAuth token rejected',
+    expect.objectContaining({
+      authStage: 'token',
+      authMethod: 'oauth',
+      authOutcome: 'rejected',
+      authReason: 'invalid_credential',
+      responseCode: 401,
+    }),
+  );
+  expect(JSON.stringify(mocks.logger.warn.mock.calls)).not.toContain('invalid.oauth.token');
 });
 it('requires explicit rights for receipts and destructive changes', async () => {
   await start();
@@ -157,6 +208,31 @@ it('requires explicit rights for receipts and destructive changes', async () => 
     expect(response.status).toBe(403);
     expect(response.headers.get('www-authenticate')).toContain('insufficient_scope');
   }
+  expect(mocks.logger.warn).toHaveBeenCalledWith(
+    'MCP tool authorization denied',
+    expect.objectContaining({
+      authStage: 'scope',
+      authMethod: 'api-key',
+      authOutcome: 'denied',
+      authReason: 'insufficient_scope',
+      requiredScope: expect.stringContaining('mcp:'),
+      responseCode: 403,
+    }),
+  );
+  expect(mocks.logger.warn).toHaveBeenCalledWith(
+    'MCP tool authorization denied',
+    expect.objectContaining({tool: 'delete_transaction'}),
+  );
+});
+it('omits unknown tool names from authorization logs', async () => {
+  await start();
+  mocks.exchange.mockImplementationOnce(async () => [{accessToken: 'token', scopes: ['mcp:tools']}, null]);
+  const name = 'private_api_key_12345';
+  const response = await request(rpc('tools/call', {name, arguments: {}}));
+  expect(response.status).toBe(403);
+  const denied = mocks.logger.warn.mock.calls.find(([message]) => message === 'MCP tool authorization denied');
+  expect(denied?.[1]).not.toHaveProperty('tool');
+  expect(JSON.stringify(mocks.logger.warn.mock.calls)).not.toContain(name);
 });
 it('initializes the real stateless SDK and lists tools', async () => {
   await start();
@@ -193,11 +269,27 @@ it.each([401, 403])('maps rejected/expired credentials (%s) to generic 401', asy
   const response = await request(rpc('tools/list'));
   expect(response.status).toBe(401);
   expect(await response.text()).not.toContain('secret');
+  expect(mocks.logger.warn).toHaveBeenCalledWith(
+    'MCP authentication rejected',
+    expect.objectContaining({
+      authStage: 'exchange',
+      authOutcome: 'rejected',
+      authReason: 'invalid_credential',
+      upstreamStatus: statusCode,
+      responseCode: 401,
+      durationMs: expect.any(Number),
+    }),
+  );
+  expect(JSON.stringify(mocks.logger.warn.mock.calls)).not.toContain('secret');
 });
 it('preserves API-key quota errors', async () => {
   await start();
   mocks.exchange.mockRejectedValue(new BackendError(429, 'quota'));
   expect((await request(rpc('tools/list'))).status).toBe(429);
+  expect(mocks.logger.warn).toHaveBeenCalledWith(
+    'MCP authentication rate limited',
+    expect.objectContaining({authReason: 'rate_limited', upstreamStatus: 429, responseCode: 429}),
+  );
 });
 it('hides unexpected authentication failures', async () => {
   await start();
@@ -205,11 +297,32 @@ it('hides unexpected authentication failures', async () => {
   const response = await request(rpc('tools/list'));
   expect(response.status).toBe(503);
   expect(await response.json()).toEqual({error: 'Authentication failed'});
+  expect(mocks.logger.error).toHaveBeenCalledWith(
+    'Authentication service unavailable',
+    expect.any(Error),
+    expect.objectContaining({
+      authStage: 'exchange',
+      authOutcome: 'failed',
+      authReason: 'service_unavailable',
+      responseCode: 503,
+    }),
+  );
+  expect(JSON.stringify(mocks.logger.error.mock.calls)).not.toContain('database credential');
 });
 it('checks origins before authentication and permits configured origins', async () => {
   await start();
   expect((await request(rpc('tools/list'), {Origin: 'https://foreign.example'})).status).toBe(403);
   expect(mocks.exchange).not.toHaveBeenCalled();
+  expect(mocks.logger.warn).toHaveBeenCalledWith(
+    'MCP request origin rejected',
+    expect.objectContaining({
+      authStage: 'origin',
+      authOutcome: 'rejected',
+      authReason: 'untrusted_origin',
+      responseCode: 403,
+    }),
+  );
+  expect(JSON.stringify(mocks.logger.warn.mock.calls)).not.toContain('foreign.example');
   expect((await request(rpc('tools/list'), {Origin: 'http://localhost:3000', 'x-api-key': 'alice'})).status).toBe(200);
 });
 it('limits only MCP independently of domain endpoints', async () => {
@@ -221,6 +334,15 @@ it('limits only MCP independently of domain endpoints', async () => {
   expect(response.status).toBe(429);
   expect(response.headers.get('retry-after')).toBeTruthy();
   expect(mocks.exchange).toHaveBeenCalledTimes(2);
+  expect(mocks.logger.warn).toHaveBeenCalledWith(
+    'MCP request rate limited',
+    expect.objectContaining({
+      authStage: 'rate_limit',
+      authOutcome: 'rejected',
+      authReason: 'rate_limited',
+      responseCode: 429,
+    }),
+  );
   expect((await fetch(`${base}/api/domain`)).status).toBe(200);
 });
 it('returns parse errors without exposing internals', async () => {

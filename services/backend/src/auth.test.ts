@@ -188,7 +188,16 @@ describe('integrated Better Auth', () => {
     for (const level of ['debug', 'warn', 'error', 'info', 'other'])
       mocks.options.logger.log(level, 'message', {context: true});
     for (const level of ['debug', 'warn', 'error', 'info'] as const)
-      expect(mocks.logger[level]).toHaveBeenCalledWith('Better Auth diagnostic', undefined);
+      expect(mocks.logger[level]).toHaveBeenCalledWith('Better Auth diagnostic', {
+        authStage: 'better-auth',
+        authLevel: level,
+      });
+    const failure = new Error('private diagnostic');
+    mocks.options.logger.log('error', 'message', failure);
+    expect(mocks.logger.error).toHaveBeenCalledWith('Better Auth diagnostic', failure, {
+      authStage: 'better-auth',
+      authLevel: 'error',
+    });
     expect(mocks.logger.error).toHaveBeenCalledWith('Email verification failed');
   });
 

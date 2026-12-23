@@ -1,5 +1,5 @@
-import {describe, expect, it} from 'vite-plus/test';
-import {pseudonym} from './node';
+import {describe, expect, it, vi} from 'vite-plus/test';
+import {createServiceLogger, pseudonym} from './node';
 
 describe('account pseudonyms', () => {
   it('separates users and key generations without exposing the account', () => {
@@ -11,5 +11,67 @@ describe('account pseudonyms', () => {
     expect(pseudonym('another-account', key)).not.toBe(id);
     expect(pseudonym('test-account', 'short')).toBeUndefined();
     expect(pseudonym('', key)).toBeUndefined();
+  });
+});
+
+describe('safe auth log fields', () => {
+  function capture() {
+    const records: Record<string, unknown>[] = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation(chunk => {
+      records.push(JSON.parse(String(chunk)));
+      return true;
+    });
+    return records;
+  }
+
+  it('forwards validated auth fields and drops arbitrary or sensitive values', () => {
+    const records = capture();
+    const logger = createServiceLogger({service: 'test', version: '1', runtime: 'production'}, 'debug');
+    logger.info('MCP auth exchange completed', {
+      authStage: 'exchange',
+      authMethod: 'oauth',
+      authScheme: 'dpop',
+      authOutcome: 'succeeded',
+      authReason: 'invalid_credential',
+      authLevel: 'info',
+      scopeCount: 3,
+      missingScopeCount: 1,
+      upstreamStatus: 200,
+      delegationTtlSeconds: 30,
+      requiredScope: 'mcp:tools mcp:read',
+      scopes: 'mcp:tools mcp:read offline_access',
+      arbitrary: 'private',
+      cookie: 'private-cookie',
+    });
+    logger.info('Invalid auth values', {
+      authStage: 'private-stage',
+      authMethod: 'private-method',
+      scopeCount: Number.NaN,
+      requiredScope: 'private-scope',
+      scopes: 'mcp:tools private-scope',
+    });
+    expect(records[0]).toMatchObject({
+      authStage: 'exchange',
+      authMethod: 'oauth',
+      authScheme: 'dpop',
+      authOutcome: 'succeeded',
+      authReason: 'invalid_credential',
+      authLevel: 'info',
+      scopeCount: 3,
+      missingScopeCount: 1,
+      upstreamStatus: 200,
+      delegationTtlSeconds: 30,
+      requiredScope: 'mcp:tools mcp:read',
+      scopes: 'mcp:tools mcp:read offline_access',
+      msg: 'MCP auth exchange completed',
+    });
+    expect(records[0]).not.toHaveProperty('arbitrary');
+    expect(records[0]).not.toHaveProperty('cookie');
+    expect(records[1]).not.toHaveProperty('authStage');
+    expect(records[1]).not.toHaveProperty('authMethod');
+    expect(records[1]).not.toHaveProperty('scopeCount');
+    expect(records[1]).not.toHaveProperty('requiredScope');
+    expect(records[1]).not.toHaveProperty('scopes');
+    vi.restoreAllMocks();
   });
 });

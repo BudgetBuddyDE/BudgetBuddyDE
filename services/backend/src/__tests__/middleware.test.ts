@@ -37,8 +37,8 @@ it('logs internal errors but returns only a safe error response', () => {
   expect(JSON.stringify(vi.mocked(res.json).mock.calls)).not.toContain('secret credentials');
 });
 it.each([
-  [200, 'info'],
-  [302, 'info'],
+  [200, 'debug'],
+  [302, 'debug'],
   [404, 'warn'],
   [503, 'error'],
 ] as const)('logs %i responses at %s after completion', (statusCode, level) => {
@@ -72,5 +72,5 @@ it('generates a request ID and tolerates an unauthenticated request without orig
   logRequest(req, res, vi.fn());
   res.emit('finish');
   expect(res.setHeader).toHaveBeenCalledWith('X-Request-Id', expect.stringMatching(/^[a-f0-9-]{36}$/));
-  expect(log.info).toHaveBeenCalledWith(expect.any(String), expect.not.objectContaining({userId: expect.anything()}));
+  expect(log.debug).toHaveBeenCalledWith(expect.any(String), expect.not.objectContaining({userId: expect.anything()}));
 });

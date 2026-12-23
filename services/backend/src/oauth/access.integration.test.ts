@@ -13,12 +13,16 @@ const state = vi.hoisted(() => ({
   sign: vi.fn(),
   keys: vi.fn(),
   user: vi.fn(),
+  logs: {debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn()},
 }));
 vi.mock('../config', () => ({
   config: {auth: {baseUrl: 'https://api.test'}, mcp: {resource: 'https://mcp.test/mcp', serviceSecret: 'private'}},
 }));
 vi.mock('../auth', () => ({auth: {api: {getSession: state.session, signJWT: state.sign, getJwks: state.keys}}}));
 vi.mock('../db', () => ({db: {query: {oauthConsent: {findFirst: state.grant}, user: {findFirst: state.user}}}}));
+vi.mock('../lib/logger', () => ({
+  logger: {...state.logs, child: () => state.logs, trace: vi.fn(), fatal: vi.fn()},
+}));
 const id = randomUUID();
 const item = '/api/budget/' + id;
 it.each([
@@ -71,6 +75,7 @@ afterAll(() => {
   server.close();
 });
 beforeEach(async () => {
+  vi.clearAllMocks();
   await Promise.all([stores.exchange.resetAll(), stores.delegation.resetAll()]);
   state.grant.mockResolvedValue({scopes: ['mcp:tools', 'mcp:read']});
   state.user.mockResolvedValue({id: 'owner'});
@@ -128,6 +133,155 @@ it('limits failed delegations before key lookup and excludes scope denials and o
   expect(state.keys).not.toHaveBeenCalled();
   expect((await fetch(url + '/api/transaction')).status).toBe(200);
   expect((await swap(token)).status).toBe(200);
+});
+
+it('logs exchange and delegation outcomes with safe auth fields', async () => {
+  const credential = 'private-api-credential-value';
+  const response = await swap(credential, 'api-key');
+  expect(response.status).toBe(200);
+  expect(state.logs.info).toHaveBeenCalledWith(
+    'MCP auth exchange completed',
+    expect.objectContaining({
+      authStage: 'exchange',
+      authMethod: 'api-key',
+      authOutcome: 'succeeded',
+      scopeCount: 5,
+      responseCode: 200,
+      delegationTtlSeconds: 30,
+      durationMs: expect.any(Number),
+    }),
+  );
+  expect(state.logs.debug).toHaveBeenCalledWith(
+    'MCP auth exchange details',
+    expect.objectContaining({scopes: expect.stringContaining('mcp:tools')}),
+  );
+  const {accessToken} = await response.json();
+  expect((await read(accessToken)).status).toBe(200);
+  expect(state.logs.debug).toHaveBeenCalledWith(
+    'MCP delegated request authenticated',
+    expect.objectContaining({
+      authStage: 'delegation',
+      authMethod: 'oauth',
+      authOutcome: 'succeeded',
+      method: 'GET',
+      route: '/api/transaction',
+      scopeCount: 5,
+      durationMs: expect.any(Number),
+    }),
+  );
+  expect(JSON.stringify([state.logs.info.mock.calls, state.logs.debug.mock.calls])).not.toContain(credential);
+  expect(JSON.stringify([state.logs.info.mock.calls, state.logs.debug.mock.calls])).not.toContain('private');
+});
+
+it('omits unknown API paths from delegated auth logs', async () => {
+  expect((await read('invalid', '/api/PrivateCredentialValue')).status).toBe(401);
+  expect(state.logs.warn.mock.calls.at(-1)?.[1]).not.toHaveProperty('route');
+  expect(JSON.stringify(state.logs.warn.mock.calls)).not.toContain('PrivateCredentialValue');
+  expect((await read('invalid', '/api/transactional')).status).toBe(401);
+  expect(state.logs.warn.mock.calls.at(-1)?.[1]).not.toHaveProperty('route');
+  expect((await read('invalid', '/api/transaction/123')).status).toBe(401);
+  expect(state.logs.warn.mock.calls.at(-1)?.[1]).toMatchObject({route: '/api/transaction'});
+});
+
+it('logs rejected exchanges and delegated scope denials safely', async () => {
+  const invalid = 'private-invalid-credential';
+  state.session.mockResolvedValueOnce(null);
+  expect((await swap(invalid, 'api-key')).status).toBe(401);
+  expect(state.logs.warn).toHaveBeenCalledWith(
+    'MCP auth exchange rejected',
+    expect.objectContaining({
+      authStage: 'credential',
+      authMethod: 'api-key',
+      authOutcome: 'rejected',
+      authReason: 'invalid_credential',
+      responseCode: 401,
+    }),
+  );
+  state.session.mockResolvedValue({user: {id: 'owner'}});
+  const token = await oauth();
+  const {accessToken} = await (await swap(token)).json();
+  expect((await read(accessToken, '/api/attachment/' + id)).status).toBe(403);
+  expect(state.logs.warn).toHaveBeenCalledWith(
+    'MCP delegated request denied',
+    expect.objectContaining({
+      authStage: 'scope',
+      authMethod: 'oauth',
+      authOutcome: 'denied',
+      authReason: 'insufficient_scope',
+      method: 'GET',
+      route: '/api/attachment',
+      requiredScope: expect.stringContaining('mcp:attachments'),
+      responseCode: 403,
+    }),
+  );
+  expect(JSON.stringify([state.logs.warn.mock.calls, state.logs.debug.mock.calls])).not.toContain(invalid);
+});
+
+it('logs exchange service, payload and upstream failures', async () => {
+  expect((await swap('key', 'api-key', '')).status).toBe(401);
+  expect(state.logs.warn).toHaveBeenCalledWith(
+    'MCP auth exchange rejected',
+    expect.objectContaining({authStage: 'service', authReason: 'service_auth_failed', responseCode: 401}),
+  );
+  expect((await swap('', 'api-key')).status).toBe(400);
+  expect(state.logs.warn).toHaveBeenCalledWith(
+    'MCP auth exchange rejected',
+    expect.objectContaining({authStage: 'payload', authReason: 'invalid_payload', responseCode: 400}),
+  );
+  state.session.mockRejectedValueOnce({statusCode: 429});
+  expect((await swap('key', 'api-key')).status).toBe(429);
+  expect(state.logs.warn).toHaveBeenCalledWith(
+    'MCP auth exchange rejected',
+    expect.objectContaining({authReason: 'rate_limited', upstreamStatus: 429, responseCode: 429}),
+  );
+  state.session.mockRejectedValueOnce(new Error('private database credential'));
+  expect((await swap('key', 'api-key')).status).toBe(503);
+  expect(state.logs.error).toHaveBeenCalledWith(
+    'MCP auth exchange failed',
+    expect.any(Error),
+    expect.objectContaining({authReason: 'service_unavailable', responseCode: 503}),
+  );
+  expect(JSON.stringify(state.logs.error.mock.calls)).not.toContain('private database credential');
+});
+
+it('preserves rate-limit errors thrown during API-key lookup', async () => {
+  state.session.mockRejectedValueOnce({statusCode: 403, body: {code: 'RATE_LIMITED'}});
+  expect((await swap('key', 'api-key')).status).toBe(429);
+  expect(state.logs.warn).toHaveBeenCalledWith(
+    'MCP auth exchange rejected',
+    expect.objectContaining({authReason: 'rate_limited', upstreamStatus: 429, responseCode: 429}),
+  );
+});
+
+it('logs delegated token, grant and user failures', async () => {
+  expect((await read('invalid')).status).toBe(401);
+  expect(state.logs.warn).toHaveBeenCalledWith(
+    'MCP delegated request rejected',
+    expect.objectContaining({authReason: 'invalid_credential', responseCode: 401}),
+  );
+  const token = await oauth();
+  const {accessToken} = await (await swap(token)).json();
+  state.grant.mockResolvedValueOnce(null);
+  expect((await read(accessToken)).status).toBe(401);
+  expect(state.logs.warn).toHaveBeenCalledWith(
+    'MCP delegated request rejected',
+    expect.objectContaining({authReason: 'grant_inactive', responseCode: 401}),
+  );
+  const {accessToken: second} = await (await swap(token)).json();
+  state.user.mockResolvedValueOnce(null);
+  expect((await read(second)).status).toBe(401);
+  expect(state.logs.warn).toHaveBeenCalledWith(
+    'MCP delegated request rejected',
+    expect.objectContaining({authReason: 'user_missing', responseCode: 401}),
+  );
+  const {accessToken: third} = await (await swap(token)).json();
+  state.keys.mockRejectedValueOnce(new Error('private database credential'));
+  expect((await read(third)).status).toBe(503);
+  expect(state.logs.error).toHaveBeenCalledWith(
+    'MCP delegated authentication failed',
+    expect.any(Error),
+    expect.objectContaining({authOutcome: 'failed', responseCode: 503}),
+  );
 });
 
 it('checks the live grant again on every REST request', async () => {

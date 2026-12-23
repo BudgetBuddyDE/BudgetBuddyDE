@@ -73,7 +73,9 @@ const options = {
       // Better Auth diagnostics can contain unstructured callback URLs and identifiers.
       const severity = level === 'debug' || level === 'warn' || level === 'error' ? level : 'info';
       const failure = args.find(arg => arg instanceof Error);
-      authLogger[severity]('Better Auth diagnostic', failure);
+      const metadata = {authStage: 'better-auth', authLevel: severity};
+      if (failure) authLogger[severity]('Better Auth diagnostic', failure, metadata);
+      else authLogger[severity]('Better Auth diagnostic', metadata);
     },
   },
   trustedOrigins: config.auth.trustedOrigins,

@@ -88,6 +88,8 @@ COMMIT;
 
 MCP accepts OAuth bearer tokens or API keys (explicit `x-api-key` takes precedence over Bearer). Cookies alone are rejected. The service authenticates to `POST /api/mcp/exchange` with HTTP Basic and exchanges the credential once per request. A 30-second REST token identifies the owner and scopes. The backend checks the active OAuth grant on exchange and again for REST calls. Delegated reads bypass response caching. Writes retain domain invalidation. See [configuration](/self-hosting/configuration#mcp-endpoint).
 
+Auth exchange, token validation, scope denial and delegation logs share structured fields across both services. `info` shows exchange outcomes and rejections. `debug` adds validation checkpoints, timings and accepted delegation details.
+
 ## Next steps
 
 - [Adding a feature](/developers/adding-a-feature)
