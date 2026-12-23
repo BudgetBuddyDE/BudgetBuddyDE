@@ -15,7 +15,6 @@ export const McpScopeList: React.FC<McpScopeListProps> = ({scopes}) => {
       {scopes.map(scope => (
         <Box component="li" key={scope}>
           <Stack direction="row" spacing={1} sx={{alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5}}>
-            <Typography variant="body2">{t(scope)}</Typography>
             <Box
               component="code"
               sx={{
@@ -29,6 +28,7 @@ export const McpScopeList: React.FC<McpScopeListProps> = ({scopes}) => {
             >
               {scope}
             </Box>
+            <Typography variant="body2">{t(scope)}</Typography>
           </Stack>
         </Box>
       ))}
