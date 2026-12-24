@@ -4,7 +4,7 @@ description: How a request flows through the monorepo.
 icon: Network
 ---
 
-BudgetBuddyDE is a TypeScript pnpm-workspace monorepo orchestrated by Turborepo. Builds follow the dependency graph (`dependsOn: ["^build"]`); packages build before the services and apps that consume them.
+BudgetBuddyDE is a TypeScript pnpm-workspace monorepo orchestrated by Turborepo. Builds follow the dependency graph (`dependsOn: ["^build"]`). Packages build before the services and apps that consume them.
 
 ## Request flow
 
@@ -12,42 +12,43 @@ BudgetBuddyDE is a TypeScript pnpm-workspace monorepo orchestrated by Turborepo.
 Browser
   │  fetch with credentials: 'include'
   ▼
-Next.js web app (apps/webapp)
+Web app (apps/webapp)
   │  server components prefetch via apiClient; client components fetch on interaction
   ▼
-@budgetbuddyde/api
+API SDK (@budgetbuddyde/api)
   │  BackendService: query serialization, GET cache, invalidation, TResult
   │  EntityService: Zod-validated CRUD and batch calls
   ▼
 Backend (services/backend)
-  │  CORS → log → auth endpoints or domain rate limit → local request context → cache → router
+  │  CORS → logging → auth endpoints and rate limits → request context
+  │  → JSON parsing → MCP delegation → cache → router
   ▼
 Router (Zod validation)
-  │  ownership filters on every query and write
+  │  ownerId filter on every query and write
   ▼
 Drizzle → PostgreSQL
 ```
 
 Supporting components:
 
-- **Integrated Better Auth** handles authentication under `/api/auth/*` and validates domain request sessions in-process. Auth endpoints run before JSON parsing and domain authentication/cache middleware.
-- **Redis** stores sessions (optional), cached responses, and rate-limit counters.
+- **Integrated Better Auth** handles authentication under `/api/auth/*` and validates domain request sessions in-process. Auth endpoints run before JSON parsing and domain cache middleware.
+- **Redis** stores auth sessions when configured. It also stores cached responses and rate-limit counters.
 - **S3-compatible storage** holds attachment files.
-- **Standalone MCP** provides 28 tools using the API SDK. The backend exchanges API keys or OAuth tokens for short-lived REST access.
+- **MCP service** provides 28 tools through the API SDK. The backend exchanges API keys or OAuth tokens for short-lived REST access.
 
 ## Error convention: `TResult`
 
-API calls return a tuple, never throw for expected failures:
+API calls return a tuple and do not throw for expected failures:
 
 ```ts
 type TResult<T> = [T, null] | [null, Error];
 ```
 
-Keep this shape when extending the API layer; do not introduce a second error convention. Components decide how to present failures, typically through Snackbar retry flows.
+Keep this shape when you extend the API layer. Do not add a second error convention. Components present failures, usually with Snackbar retry flows.
 
 ## Response format
 
-Domain backend routes answer with an `ApiResponse` object. Better Auth endpoints retain their native response formats:
+Domain backend routes return an `ApiResponse` object. Better Auth endpoints keep their native response formats.
 
 ```json
 {
@@ -59,29 +60,30 @@ Domain backend routes answer with an `ApiResponse` object. Better Auth endpoints
 }
 ```
 
-Validation failures are answered centrally with status 400, message `Validation Error`, and the Zod error details in `data`.
+Validation failures return HTTP 400 with message `Validation Error` and the Zod issues in `data`.
 
 ## Caching
 
-There are two layers:
+There are two cache layers:
 
-1. **Client-side GET cache** in `BackendService`, invalidated after mutations.
+1. **Browser GET cache** in `BackendService`. It caches successful JSON GET responses for 30 seconds and invalidates them after mutations.
 2. **Backend cache** in Redis, per route, with these TTLs:
 
-| Route                   | TTL   |
+| Route prefix            | TTL   |
 | ----------------------- | ----- |
 | `/api/category`         | 300 s |
 | `/api/paymentMethod`    | 300 s |
+| `/api/preference`       | 300 s |
 | `/api/transaction`      | 60 s  |
 | `/api/recurringPayment` | 300 s |
 | `/api/budget`           | 300 s |
 | `/api/insights`         | 120 s |
 
-Only listed routes are cached. REST and MCP mutations invalidate affected owner-scoped keys through shared invalidation logic after successful writes. When Redis is not configured, the backend cache is disabled.
+Only listed routes are cached. Successful REST and MCP mutations invalidate the affected owner-scoped cache keys through shared invalidation logic. Without `REDIS_URL`, the backend cache is disabled.
 
 ## Rate limiting
 
-Production HTTP limits use Redis. Auth HTTP limits use `AUTH_REDIS_URL` when set, otherwise cache `REDIS_URL`; domain limits use `REDIS_URL`. MCP uses its own limiter with cache Redis or an in-memory fallback. The API-key plugin also enforces its configured limit:
+Production HTTP rate limits use Redis. Auth HTTP limits use `AUTH_REDIS_URL` when set, otherwise cache `REDIS_URL`. Domain limits use `REDIS_URL`. The MCP service uses its own production limiter with cache Redis or an in-memory fallback. The API-key plugin enforces its per-key limit in all environments.
 
 | Service                    | Limit                |
 | -------------------------- | -------------------- |
@@ -92,17 +94,17 @@ Production HTTP limits use Redis. Auth HTTP limits use `AUTH_REDIS_URL` when set
 | MCP (`/mcp`)               | 120 / min / IP       |
 | API keys                   | 250 requests / 5 min |
 
-## Ownership and writes
+## Owner scope and writes
 
-- Every backend entity is owner-scoped through `ownerId`. REST handlers and MCP tools pass the authenticated user explicitly to shared domain services, which filter every query and write by it.
-- Batch operations are limited to 100 records and verify ownership of every ID before writing.
-- Multi-step and relational writes (batch create/update, category merge, import) run in Drizzle transactions.
+- Every domain entity is owner-scoped through `ownerId`. REST handlers and MCP tools pass the authenticated user to shared domain services. Those services filter every query and write by owner. Join tables derive ownership from linked entities.
+- Batch operations are limited to 100 records. The backend verifies ownership of every ID before writing.
+- Multi-step writes run in Drizzle transactions. Examples are batch create and update, category merge, and import.
 
-## Frontend state
+## Web app state
 
-Paged entity lists live in Redux Toolkit slices (transactions, categories, payment methods, recurring payments, budgets). Component-only state such as open dialogs stays local. Server route pages parse URL and search filters, prefetch data, and pass it to client components.
+Paged entity lists live in Redux Toolkit slices for transactions, categories, payment methods, recurring payments, and budgets. Component-only state, such as open dialogs, stays local. Server route pages parse URL and search filters, prefetch selected data, and pass it to client components. Domain mutations refresh Redux state. Better Auth uses `authClient.ts` and local API-key table state.
 
-## Next steps
+## Related pages
 
 - [Workspaces](/developers/workspaces)
 - [Database](/developers/database)

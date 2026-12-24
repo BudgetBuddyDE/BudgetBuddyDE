@@ -4,11 +4,11 @@ Minimal Node.js TypeScript example for reading BudgetBuddyDE data with `@budgetb
 
 ## Environment Variables
 
-| Variable                   | Required | Description                                                                                                 |
-| -------------------------- | -------- | ----------------------------------------------------------------------------------------------------------- |
-| `BUDGETBUDDY_API_KEY`      | Yes      | User API key created in the BudgetBuddyDE settings. The example sends it as the `x-api-key` header.         |
-| `BUDGETBUDDY_BACKEND_URL`  | Yes      | Base URL of the BudgetBuddyDE backend, for example `https://backend.budgetbuddy.de` or a local backend URL. |
-| `BUDGETBUDDY_RESULT_LIMIT` | No       | Number of transactions and recurring payments to fetch. Defaults to `5` when unset or invalid.              |
+| Variable                   | Required | Description                                                                                                  |
+| -------------------------- | -------- | ------------------------------------------------------------------------------------------------------------ |
+| `BUDGETBUDDY_API_KEY`      | Yes      | User API key created in the BudgetBuddyDE settings. The example sends it as the `x-api-key` header.          |
+| `BUDGETBUDDY_BACKEND_URL`  | Yes      | Base URL of the BudgetBuddyDE backend, for example `https://backend.budget-buddy.de` or a local backend URL. |
+| `BUDGETBUDDY_RESULT_LIMIT` | No       | Number of transactions and recurring payments to fetch. Defaults to `5` when unset or invalid.               |
 
 Copy `.env.example` to `.env` as a starting point, or export the variables in your shell. The example loads `.env` via `dotenv`.
 
@@ -16,7 +16,7 @@ Copy `.env.example` to `.env` as a starting point, or export the variables in yo
 
 ```bash
 export BUDGETBUDDY_API_KEY="bb-your-api-key"
-export BUDGETBUDDY_BACKEND_URL="https://backend.budgetbuddy.de"
+export BUDGETBUDDY_BACKEND_URL="https://backend.budget-buddy.de"
 
 pnpm --filter @budgetbuddyde/example-api-key-client run build
 pnpm --filter=@budgetbuddyde/example-api-key-client start

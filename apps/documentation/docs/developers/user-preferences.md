@@ -1,14 +1,16 @@
 ---
-title: User Preferences
+title: User preferences
 description: Per-user application preferences and upgrade requirements.
 icon: SlidersHorizontal
 ---
 
-> **Upgrade notice: Apply the regular database migrations before starting the updated backend.** For installations with existing users, we also recommend the [one-time SQL backfill](#existing-installations-recommended-one-time-sql-backfill) before restarting. Without the backfill, the backend creates missing preferences on the first request with onboarding already completed and logs a warning; it does not force existing users into onboarding. Back up the database before upgrading. New installations with no existing users do not need the backfill.
+Each user has one preference record in `budgetbuddy_backend.preference`. The backend creates the record at registration. The API reads and updates it under `/api/preference`.
+
+**Important:** Apply the database migrations before you start the updated backend. For installations with existing users, run the optional [one-time SQL backfill](#existing-installations-recommended-one-time-sql-backfill) before the restart. Without the backfill, the backend creates missing preferences on the first request with `onboardingCompleted: true` and logs a warning. It does not force existing users into onboarding. Back up the database before you upgrade. New installations without existing users do not need the backfill.
 
 ## Overview
 
-Application preferences are stored per user in `budgetbuddy_backend.preference`. The table currently contains:
+Preferences are stored per user in `budgetbuddy_backend.preference`. API fields use camelCase. Database columns use snake_case.
 
 | Field                 | Default         | Purpose                                    |
 | --------------------- | --------------- | ------------------------------------------ |
@@ -17,33 +19,44 @@ Application preferences are stored per user in `budgetbuddy_backend.preference`.
 | `timeZone`            | `Europe/Berlin` | Preferred IANA time zone.                  |
 | `currency`            | `EUR`           | Preferred ISO 4217 currency code.          |
 
-Each user has at most one preference record. The user's ID is the record's primary key and references `budgetbuddy_auth.user`; deleting a user cascades to their preferences.
+`owner_id` is the primary key and references `budgetbuddy_auth.user`. Deleting a user cascades to the preference record. The table also has server-managed `created_at` and `updated_at` columns.
 
 ## Registration and missing records
 
-When Better Auth creates a new user, the backend creates their preference record with `onboardingCompleted: false`. The remaining values come from the database defaults. Initialization is idempotent: retrying it does not replace existing preferences.
+When Better Auth creates a user, the backend runs `initializePreferences(user.id)`. The insert uses `onboardingCompleted: false` and leaves the other values to the database defaults. The insert uses `ON CONFLICT DO NOTHING`, so retries do not replace existing preferences.
 
-The registration hook awaits initialization, but logs failures without failing registration: the user may already have been committed to the database. User creation and preference initialization are not a single atomic transaction.
+The registration hook awaits initialization. It logs failures without failing registration, because the user row may already be committed. User creation and preference initialization do not share one transaction.
 
-The authenticated `GET /api/preference` endpoint returns the current user's preferences. If no record exists, the backend logs a warning, creates one with defaults, and returns the persisted record. Missing records are treated as existing accounts to avoid unexpectedly prompting users to onboard, so the repair path sets `onboardingCompleted` to `true`. Database failures are returned as request failures rather than fabricated preference data.
+`GET /api/preference` returns the current user preference. If no record exists, the backend logs a warning, creates one with defaults, and returns the persisted record. The repair path sets `onboardingCompleted: true`, because missing records are treated as existing accounts. Database failures return a request failure. The API does not return fabricated preference data.
 
-This is a deliberate tradeoff: a missing record cannot distinguish an existing account from a new account whose registration hook failed. If initialization fails for a new user, a later successful preference request also repairs the record with `onboardingCompleted: true`, potentially skipping onboarding. Existing preferences are never overwritten by initialization or repair.
+This tradeoff is intentional. A missing record cannot distinguish an existing account from a new account whose registration hook failed. If initialization fails for a new user, a later successful preference request repairs the record with `onboardingCompleted: true`. This can skip onboarding. Initialization and repair never overwrite existing preferences.
 
-Authenticated `PUT /api/preference` requests partially update the current user's settings. At least one supported field must be supplied. `language` uses an underscore-separated locale such as `en_US` or `de_DE`; `timeZone` must be a valid IANA time zone, and `currency` must be a valid ISO 4217 code. User IDs and server-managed timestamps cannot be updated through the payload.
+## API
 
-The API client is available as `apiClient.backend.preference`; use its `get()` and `update(payload)` methods to preserve the shared API response and error handling conventions.
+`PUT /api/preference` partially updates the current user preference. The payload MUST contain at least one supported field.
 
-## Web application language and currency
+- `onboardingCompleted` is a boolean.
+- `language` uses an underscore-separated locale such as `en_US` or `de_DE`.
+- `timeZone` MUST be a valid IANA time zone.
+- `currency` MUST be a valid ISO 4217 code.
 
-The web application supports English (`en_US`) and German (`de_DE`) and display currencies EUR and USD. It normalizes stored language codes to `en-US` and `de-DE` for browser formatting. Missing or unsupported language values fall back to English. Missing or unsupported currencies fall back to EUR. Fallbacks do not overwrite stored values unless the user saves settings. The language selector is structured as an explicit allowlist for adding supported locales and message catalogs later.
+Unknown fields, user IDs, and server-managed timestamps are rejected. The API SDK exposes the service as `apiClient.backend.preference`. Use its `get()` and `update(payload)` methods to keep the shared API response and error handling conventions.
 
-Changing the display currency changes formatting only. It does not convert transaction, budget, or recurring-payment amounts. English and German translation catalogs are shipped; additional locales require a catalog and an explicit supported-locale entry.
+## Web app language and currency
+
+The web app supports English (`en_US`) and German (`de_DE`). Display currencies are EUR and USD.
+
+The web app normalizes stored language codes to `en-US` and `de-DE` for browser formatting. Missing or unsupported language values fall back to English. Missing or unsupported currencies fall back to EUR. A fallback does not overwrite the stored value until the user saves settings.
+
+The language list is an explicit allowlist in `apps/webapp/src/i18n/config.ts`. Additional locales need a catalog in `apps/webapp/src/i18n/messages`, an entry in `SUPPORTED_LOCALES`, message selection in `apps/webapp/src/i18n/request.ts`, and an option in `UserPreferences.tsx`. The currency selector lists only `EUR` and `USD`.
+
+Changing the display currency changes formatting only. It does not convert transaction, budget, or recurring-payment amounts. English and German translation catalogs are shipped.
 
 ## Existing installations: recommended one-time SQL backfill
 
-**For instances with users created before user preferences were introduced, we recommend running the SQL below.** It pre-populates missing preferences and avoids repair warnings on those users' first requests. The backfill is optional: the backend repairs missing records with the same completed-onboarding status. The regular Drizzle schema migrations are required regardless of whether you run the backfill.
+For instances with users created before user preferences existed, we recommend this backfill. It creates missing preference records and prevents repair warnings on those users' first requests. The backfill is optional because the backend can repair missing records. The regular Drizzle migrations are required in all cases.
 
-Back up the database first and stop all backend instances during the cutover so registrations or preference requests cannot race with the backfill. Apply the regular migrations before running the backfill, and start the updated backend only after these upgrade steps are complete:
+Back up the database first. Stop all backend instances during the cutover so registrations or preference requests cannot race with the backfill. Apply the regular migrations before the backfill. Start the updated backend only after these steps.
 
 ```bash
 pnpm --filter @budgetbuddyde/db run db:migrate
@@ -61,8 +74,16 @@ FROM budgetbuddy_auth."user"
 ON CONFLICT (owner_id) DO NOTHING;
 ```
 
-This creates preferences for existing users that do not already have a record. Existing preference values are preserved. The language, time zone, and currency fields use their database defaults (`en_US`, `Europe/Berlin`, and `EUR`).
+The SQL creates preferences for existing users that do not have a record. Existing preference values are preserved. `language`, `time_zone`, and `currency` use their database defaults (`en_US`, `Europe/Berlin`, and `EUR`).
 
-After the backfill completes, start the updated backend. New registrations are initialized with `onboardingCompleted: false`; the missing-record repair path conservatively uses `true` for accounts without a preference record, while the SQL above explicitly marks pre-existing accounts as completed. A brand-new instance with no pre-existing users does not need the backfill.
+The backfill marks pre-existing accounts with `onboarding_completed = true`. The automatic repair path uses the same value. New registrations use `onboarding_completed = false`.
 
-Within the stopped-backend upgrade window, the SQL is safe to re-run because of `ON CONFLICT DO NOTHING`. It only inserts preference records; it does not modify or delete user or financial data. Do not use it as a blanket repair after registrations resume: it would also mark newly registered users with missing preferences as having completed onboarding.
+**Warning:** Do not run the backfill after new registrations resume. It would mark newly registered users with missing preferences as having completed onboarding. Do not use it as a general repair.
+
+While the backend is stopped, the SQL is safe to rerun because of `ON CONFLICT DO NOTHING`. It inserts preference records only. It does not modify or delete user or financial data. For the complete upgrade procedure, see [Updating a self-hosted instance](/self-hosting/updating#user-preferences-upgrade).
+
+## Related pages
+
+- [Authentication](/developers/authentication)
+- [Database](/developers/database)
+- [Updating a self-hosted instance](/self-hosting/updating)

@@ -4,36 +4,39 @@ description: Set monthly income and expense goals across categories.
 icon: Target
 ---
 
-Budgets are monthly goals. Each budget pairs a target amount with one or more categories and a type, so BudgetBuddy can compare your recorded transactions against it.
+Budgets are monthly goals. Each budget pairs a target amount with one or more categories and a type. BudgetBuddyDE compares your recorded transactions with the target for the current month.
 
 ## Create a budget
 
-Open the **Budget** page in the dashboard and create an entry with:
+Open the **Budget** view under **Dashboard** and select **Create budget**.
 
-| Field       | Description                                                                                                      |
-| ----------- | ---------------------------------------------------------------------------------------------------------------- |
-| Name        | Required, up to 32 characters.                                                                                   |
-| Type        | **Expense** tracks money you want to spend at most; **Income** tracks money you want to earn.                    |
-| Amount      | The target for one month.                                                                                        |
-| Categories  | One or more categories whose transactions count towards this budget. A category can be part of multiple budgets. |
-| Description | Optional free-text note.                                                                                         |
+| Field             | Description                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------ |
+| **Type**          | **Include** counts the selected categories. **Exclude** counts all other categories. |
+| **Name**          | Required. Up to 32 characters.                                                       |
+| **Budget amount** | The target for one month. The amount cannot be negative.                             |
+| **Categories**    | Required. One or more categories. A category can be part of multiple budgets.        |
+| **Description**   | Optional free-text note.                                                             |
 
-## How budgets are evaluated
+## How BudgetBuddyDE evaluates budgets
 
-BudgetBuddy evaluates budgets for the current calendar month in the instance timezone. Progress is the net spending in the applicable categories: expenses increase it and positive transactions reduce it. The displayed progress does not go below zero.
+- Progress is the net spending in the applicable categories. Expenses increase progress and income reduces it.
+- An **Include** budget uses the selected categories. An **Exclude** budget uses all other categories.
+- Transactions dated in the current calendar month are included, including future-dated transactions in that month.
+- The displayed progress does not go below zero. The list marks a budget as over budget when progress exceeds the target.
+- Select a budget row to view the matching transactions for the current month.
 
-- Transactions dated within the current month are included, including future-dated transactions.
-- Active recurring payments count with every occurrence between today and the end of the month.
-- Paused recurring payments are ignored.
+**Note:** Budget progress uses recorded transactions only. Upcoming occurrences of active recurring payments appear in the dashboard **Upcoming** values, not in budget progress. See [Dashboard and insights](/users/dashboard).
 
-The Budget page shows each budget with its progress, a radar chart of your spending goals, and how much of your monthly income is still free after paid and upcoming expenses.
+## Manage budgets
 
-## Managing budgets
+You can edit or delete a budget at any time. Deleting a budget removes only the goal. Transactions and categories are not affected. Assigning or removing categories changes what is counted, so existing progress updates immediately.
 
-Budgets can be edited and deleted at any time. Deleting a budget only removes the goal; transactions and categories are not affected. Assigning or removing categories changes what is counted, so existing progress updates immediately.
+The **Budget** view also shows the **Spending goals** radar chart and charts for recurring payments, income, and expenses. See [Dashboard and insights](/users/dashboard).
 
 ## Related pages
 
 - [Categories](/users/categories)
 - [Recurring payments](/users/recurring-payments)
 - [Dashboard and insights](/users/dashboard)
+- [Transactions](/users/transactions)
