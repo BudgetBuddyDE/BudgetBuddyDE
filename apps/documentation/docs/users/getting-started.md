@@ -4,36 +4,59 @@ description: Create an account, sign in, and set up your first data.
 icon: Rocket
 ---
 
-BudgetBuddy exists as a hosted service at [app.budget-buddy.de](https://app.budget-buddy.de) and as a self-hosted web app. This guide applies to both; only the address and the enabled sign-in methods can differ, depending on how the instance is configured.
+BudgetBuddyDE is available as the hosted service at [app.budget-buddy.de](https://app.budget-buddy.de) and as a self-hosted instance. The interface is the same on both. The address and the enabled sign-in methods depend on how the operator configures the instance.
 
 ## Create an account
 
-1. Open the web app and choose **Sign up**.
-2. Register with your name, email address, and a password, or use GitHub or Google if the operator enabled social sign-in.
-3. After signing up, a verification email is sent. Open the link in it to verify your address. Unverified accounts see a reminder in the profile settings with a button to resend the mail.
+1. Open the web app and select **Create an account**.
+2. Enter your **Name**, **Surname**, **E-Mail**, **Password**, and **Confirm password**.
+3. Select the **I accept the Terms of Service** checkbox.
+4. Select **Sign up**.
 
-## Sign in and password reset
+To use social sign-in, select **GitHub** or **Google** on the sign-up page instead of steps 2 to 4. Social sign-in is available only when the operator enables it.
 
-- Sign in with your email and password on the **Sign in** page.
-- If you forgot your password, use **Forgot password** on the sign-in page. You will receive an email with a reset link.
-- Signing out ends the current session. Active sessions can be reviewed and revoked under [Account](/users/account).
+After registration, BudgetBuddyDE signs you in and opens the dashboard. For email sign-up, the backend sends an email with a verification link. Open the link to verify your email address.
+
+**Note:** You can sign in before you verify your email address. Until you verify it, the **Profile** card shows a reminder with **Verify email**.
+
+## Sign in and sign out
+
+1. Open the sign-in page and enter your **E-Mail** and **Password**.
+2. Select **Sign in**. Select **GitHub** or **Google** instead when the operator enables social sign-in.
+
+To sign out, open the profile menu in the header and select **Logout**. Signing out ends the current session. You can review and revoke active sessions under [Account](/users/account).
+
+## Reset your password
+
+1. Select **Forgot password?** on the sign-in page.
+2. Enter your **E-Mail** and select **Submit request**.
+3. Open the password reset link in the email.
+4. Enter your new password and select **Save new password**.
+
+**Important:** A password reset revokes all existing sessions.
 
 ## Set up your first data
 
-Transactions require a category and a payment method, so create those first:
+Transactions require one category and one payment method. Create these first.
 
-1. **Create categories** — for example _Groceries_, _Rent_, or _Salary_. See [Categories](/users/categories).
-2. **Create payment methods** — for example your bank account, cash, or a credit card. See [Payment methods](/users/payment-methods).
-3. **Record your first transaction** — date, receiver, amount, category, and payment method. See [Transactions](/users/transactions).
-4. **Optional: add recurring payments** — for subscriptions and regular bills. BudgetBuddy then creates the matching transactions automatically. See [Recurring payments](/users/recurring-payments).
-5. **Optional: set budgets** — monthly spending or income goals across categories. See [Budgets](/users/budgets).
-6. **Explore the dashboard** — overview, budget monitor, and insights. See [Dashboard and insights](/users/dashboard).
+1. **Create categories.** Add categories such as _Groceries_, _Rent_, or _Salary_. See [Categories](/users/categories).
+2. **Create payment methods.** Add payment methods such as a bank account, cash, or a credit card. See [Payment methods](/users/payment-methods).
+3. **Record your first transaction.** Enter **Processed at**, **Receiver**, **Transfer Amount**, **Category**, and **Payment Method**. See [Transactions](/users/transactions).
+4. **Optional: Add recurring payments.** Add subscriptions and regular bills. BudgetBuddyDE creates the matching transactions automatically. See [Recurring payments](/users/recurring-payments).
+5. **Optional: Set budgets.** Open the **Budget** view under **Dashboard** and create monthly goals across categories. See [Budgets](/users/budgets).
+6. **Explore the dashboard.** Review the overview, the **Budget** view, and **Insights**. See [Dashboard and insights](/users/dashboard).
 
-You can navigate quickly at any time with the command palette in the header.
+You can change the language and currency in **Settings** → **Profile** → **Preferences**. See [Account](/users/account).
 
-## Next steps
+## Navigate quickly
+
+Press `Ctrl+K` (`Cmd+K` on macOS) to open the command palette. Use it to search commands, entities, and navigation actions. The profile menu in the header contains **Settings** and **Logout**.
+
+## Related pages
 
 - [Transactions](/users/transactions)
 - [Recurring payments](/users/recurring-payments)
-- [Export and import data](/users/data-management)
+- [Budgets](/users/budgets)
+- [Dashboard and insights](/users/dashboard)
+- [Account](/users/account)
 - [API keys and MCP](/users/api-keys)
