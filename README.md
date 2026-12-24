@@ -8,7 +8,7 @@
   <p align="center">
     <img src="https://img.shields.io/github/license/BudgetBuddyDE/BudgetBuddyDE?label=License" alt="GitHub License" />
     <img src="https://img.shields.io/github/issues/BudgetBuddyDE/BudgetBuddyDE?label=Issues" alt="GitHub Open Issues" />
-    <img src="https://img.shields.io/github/issues-pr/BudgetBuddyDE/BudgetBuddyDE?label=Pull%20Requests" alt="GitHub Open Pull Requets" />
+    <img src="https://img.shields.io/github/issues-pr/BudgetBuddyDE/BudgetBuddyDE?label=Pull%20Requests" alt="GitHub Open Pull Requests" />
     <img src="https://img.shields.io/github/repo-size/BudgetBuddyDE/BudgetBuddyDE?label=Repo%20Size" alt="GitHub Repo Size" />
   </p>
 
@@ -25,11 +25,13 @@
 
 # BudgetBuddyDE
 
-An open-source personal finance manager for tracking transactions, recurring payments, budgets and insights. The application consists of a Next.js web app, an authenticated Express API and shared TypeScript packages. Track income and expenses, organize categories and payment methods, manage subscriptions, and explore your financial history with interactive analytics.
+BudgetBuddyDE is an open-source personal finance manager. It tracks transactions, recurring payments, budgets, categories, payment methods, attachments, and insights. The application consists of a Next.js web app, an authenticated Express backend, and shared TypeScript packages.
 
-## Getting started
+## Quick start
 
-For hosted use, visit the [BudgetBuddyDE app](https://app.budget-buddy.de). To run the full stack locally, use Node.js 24.21.0, pnpm as pinned in `package.json`, Vite+ and Docker Compose.
+For hosted use, open the [BudgetBuddyDE app](https://app.budget-buddy.de).
+
+To run the full stack locally, you need Node.js 24.21.0, pnpm as pinned in `package.json`, Vite+, and Docker Compose:
 
 ```bash
 git clone https://github.com/BudgetBuddyDE/BudgetBuddyDE.git
@@ -37,52 +39,60 @@ cd BudgetBuddyDE
 docker compose up -d
 ```
 
-Copy the workspace environment templates, then set the required secrets and service URLs:
+Copy the environment templates, then set the required values:
 
-```powershell
-Copy-Item apps/webapp/.env.example apps/webapp/.env.local
-Copy-Item services/backend/.env.example services/backend/.env
-Copy-Item services/mcp/.env.example services/mcp/.env
+```bash
+cp apps/webapp/.env.example apps/webapp/.env
+cp services/backend/.env.example services/backend/.env
+cp services/mcp/.env.example services/mcp/.env
 ```
 
-Set the same random `MCP_SERVICE_SECRET` (e.g. `openssl rand -hex 32`) in both service files. The MCP endpoint is `http://localhost:8070/mcp`. The backend needs a secure `AUTH_SECRET` and a valid `RESEND_API_KEY`. The web app needs `NEXT_PUBLIC_BACKEND_SERVICE_HOST=http://localhost:9000`. See the [environment variable reference](https://docs.budget-buddy.de/self-hosting/configuration) for all required and optional values.
+- Set the same random `MCP_SERVICE_SECRET` in the backend and MCP files. Generate it with `openssl rand -hex 32`.
+- Set a secure `AUTH_SECRET` and a valid `RESEND_API_KEY` in the backend.
+- Set `NEXT_PUBLIC_BACKEND_SERVICE_HOST=http://localhost:9000` in the web app.
 
-Install the workspace dependencies and build internal packages:
+The [configuration reference](https://docs.budget-buddy.de/self-hosting/configuration) lists all variables.
+
+Install the workspace dependencies and build the internal packages:
 
 ```bash
 pnpm install --frozen-lockfile
-vp run build-packages
+pnpm run build-packages
 ```
 
-See the [installation guide](https://docs.budget-buddy.de/self-hosting/installation) for complete setup instructions.
+The [installation guide](https://docs.budget-buddy.de/self-hosting/installation) has the complete setup.
+
+## Repository layout
+
+The repository is a pnpm-workspace monorepo orchestrated by Turborepo.
+
+- `apps/webapp`: Next.js personal-finance web app.
+- `apps/documentation`: Fumapress documentation site.
+- `apps/website`: static landing page.
+- `services/backend`: Express backend, Better Auth, REST API, and OAuth issuer.
+- `services/mcp`: standalone MCP service with Streamable HTTP tools on port 8070.
+- `packages/api`, `packages/db`, `packages/core`, `packages/logger`, `packages/charts`: shared API, database, runtime, logging, and chart packages.
+- `examples/api-key-client`: runnable API-key example.
 
 ## Development
 
-Start all Turbo-managed development services:
+Start all development services through Turbo:
 
 ```bash
 pnpm run dev
 ```
 
-Or run only the backend services:
+To start only the backend and MCP service, run:
 
 ```bash
 pnpm run dev-services
 ```
 
-Vite+ 1.3.0 provides the repository's formatting, linting and test tools. Use Vite+ through pnpm:
+Run checks, tests, and builds from the repository root:
 
 ```bash
-pnpm exec vp check
-pnpm exec vp test
-pnpm run typecheck
-```
-
-Use `vp run <task>` to invoke a project script: `vp dev` is Vite's built-in dev server, while `vp run dev` runs this repository's Turbo/Next.js development script. Likewise, `vp run build` invokes the workspace build scripts and builds the complete monorepo in dependency order.
-
-Useful checks include:
-
-```bash
+pnpm run check
+pnpm run check:write
 pnpm run lint:check
 pnpm run typecheck
 pnpm test
@@ -90,17 +100,13 @@ pnpm run build
 pnpm run ci
 ```
 
-Run a single workspace with pnpm, for example `pnpm --filter @budgetbuddyde/api test`. Webapp tests use happy-dom and four workers on Windows. Backend tests collect V8 coverage and enforce 80% minimum statements, branches, functions and lines.
+Run a single workspace with pnpm, for example:
 
-The repository is a pnpm-workspace monorepo orchestrated by Turborepo:
+```bash
+pnpm --filter @budgetbuddyde/api test
+```
 
-- `apps/webapp` : Next.js personal-finance application.
-- `apps/documentation` : Fumapress documentation site.
-- `apps/website` : static landing page.
-- `services/backend` : Express, Better Auth, REST API and OAuth issuer.
-- `services/mcp` delivers Streamable HTTP tools through the API SDK on port 8070.
-- `packages/api`, `packages/db`, `packages/core`, `packages/logger`, `packages/charts` : shared API, data, runtime, logging and chart packages.
-- `examples/api-key-client` : runnable API-key integration example.
+See the [developer setup](https://docs.budget-buddy.de/developers/getting-started) for test conventions and workspace details.
 
 ## Deployment
 
@@ -111,22 +117,28 @@ The repository is a pnpm-workspace monorepo orchestrated by Turborepo:
   </a>
 </p>
 
-For self-hosting, configure the backend, PostgreSQL, Redis and object storage using the [production guide](https://docs.budget-buddy.de/self-hosting/production). The [updating guide](https://docs.budget-buddy.de/self-hosting/updating) covers database migrations, backups and deployment upgrades. The one-click Railway template may not include every optional integration, such as attachment object storage.
+For self-hosting, configure the backend, PostgreSQL, Redis, and object storage with the [production guide](https://docs.budget-buddy.de/self-hosting/production). The [updating guide](https://docs.budget-buddy.de/self-hosting/updating) covers database migrations, backups, and coordinated cutovers.
+
+**Note:** The one-click Railway template can omit optional integrations, such as attachment object storage.
 
 ## Resources
 
-- [Website](https://budget-buddy.de) · [Hosted app](https://app.budget-buddy.de) · [Documentation](https://docs.budget-buddy.de)
-- [Development setup](https://docs.budget-buddy.de/developers/getting-started) · [Architecture](https://docs.budget-buddy.de/developers/architecture)
-- [API and MCP](https://docs.budget-buddy.de/developers/api-and-mcp) · [Self-hosting](https://docs.budget-buddy.de/self-hosting/overview)
-- [Issues and feature requests](https://github.com/BudgetBuddyDE/BudgetBuddyDE/issues) · [Contributing](https://github.com/BudgetBuddyDE/BudgetBuddyDE/blob/main/CONTRIBUTING.md)
+- [Website](https://budget-buddy.de)
+- [Hosted app](https://app.budget-buddy.de)
+- [Documentation](https://docs.budget-buddy.de)
+- [Developer setup](https://docs.budget-buddy.de/developers/getting-started)
+- [Architecture](https://docs.budget-buddy.de/developers/architecture)
+- [API and MCP](https://docs.budget-buddy.de/developers/api-and-mcp)
+- [Self-hosting](https://docs.budget-buddy.de/self-hosting/overview)
+- [Issues and feature requests](https://github.com/BudgetBuddyDE/BudgetBuddyDE/issues)
 
 ## Credits
 
 Built with open-source projects:
 
-- [Vite+](https://viteplus.dev/) and [Vite](https://vite.dev/) : unified development toolchain and build tooling.
-- [Turborepo](https://turbo.build/repo) : monorepo task orchestration.
-- [Concourse CI](https://concourse-ci.org/) : continuous integration pipelines.
-- [Next.js](https://nextjs.org/) : web application framework.
-- [Material UI](https://mui.com/) : React UI components and data grid.
-- [Express.js](https://expressjs.com/) : backend HTTP framework.
+- [Vite+](https://viteplus.dev/) and [Vite](https://vite.dev/): development toolchain and build tooling.
+- [Turborepo](https://turbo.build/repo): monorepo task orchestration.
+- [Concourse CI](https://concourse-ci.org/): continuous integration pipelines.
+- [Next.js](https://nextjs.org/): web application framework.
+- [Material UI](https://mui.com/): React UI components and data grid.
+- [Express.js](https://expressjs.com/): backend HTTP framework.

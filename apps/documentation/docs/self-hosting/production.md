@@ -4,18 +4,22 @@ description: Go live with a self-hosted instance.
 icon: ShieldCheck
 ---
 
+This guide prepares a self-hosted instance for production.
+
 ## Production configuration
 
-1. Set `NODE_ENV=production` for services and use HTTPS for the web app and backend. Production cookies are `Secure` and `SameSite=None`.
-2. Set backend `TRUSTED_ORIGINS` to the exact web app origin(s), for example `https://app.example.com`.
-3. Set backend `BASE_URL` to its complete public HTTP(S) origin without a path, query, fragment, or credentials, for example `https://backend.example.com`. Authentication is served there under `/api/auth/*`.
-4. Set `NEXT_PUBLIC_BACKEND_SERVICE_HOST` before building the web app; this is its only backend/auth URL.
-5. Configure `AUTH_SECRET` and `RESEND_API_KEY`, replace development infrastructure credentials, and set `DISABLE_SIGNUP=true` if registration should be closed.
-6. Back up PostgreSQL and attachment storage. For an existing instance, follow [Updating](/self-hosting/updating#integrated-authentication-cutover).
+1. Set `NODE_ENV=production` for all services and use HTTPS for the web app and backend. Production cookies are `Secure` and `SameSite=None`.
+2. Set backend `TRUSTED_ORIGINS` to the exact web app origins, for example `https://app.example.com`.
+3. Set backend `BASE_URL` to the complete public HTTP(S) origin. Do not include a path, query, fragment, or credentials. For example, use `https://backend.example.com`. The backend serves authentication under `/api/auth/*`.
+4. Set `NEXT_PUBLIC_BACKEND_SERVICE_HOST` before you build the web app. This is the only backend and auth URL for the web app.
+5. Set `AUTH_SECRET` and `RESEND_API_KEY`. Replace the development infrastructure credentials. Set `DISABLE_SIGNUP=true` if registration MUST be closed.
+6. Back up PostgreSQL and attachment storage. Existing instances MUST follow the [integrated authentication cutover](/self-hosting/updating#integrated-authentication-cutover).
 
-## Important: cookie domain
+## Cookie domain
 
-Cross-subdomain cookies retain the existing `.budget-buddy.de` production domain in `services/backend/src/auth.ts`. For your own domain, change it to your domain (for example `.example.com`). Keep the existing cookie prefix and signing secret during migration to preserve compatible sessions.
+Production cross-subdomain cookies use the `.budget-buddy.de` domain in `services/backend/src/auth.ts`. For your own domain, change the domain value to your domain, for example `.example.com`.
+
+Keep the existing cookie prefix and signing secret during a migration. This preserves compatible sessions.
 
 ## Build and run
 
@@ -26,29 +30,39 @@ pnpm --filter @budgetbuddyde/backend start
 pnpm --filter @budgetbuddyde/webapp start
 ```
 
-Turbo builds dependencies before their consumers. Run the services under a process manager such as systemd, Docker, PM2, or your hosting platform. The backend must remain running for its recurring-payment job.
+Turbo builds dependencies before their consumers. Run the services under a process manager such as systemd, Docker, PM2, or your hosting platform.
 
-Deploy MCP separately using the [MCP cutover guide](/self-hosting/updating#standalone-mcp-cutover).
+**Important:** Keep the backend running. It runs the daily recurring-payment job.
+
+## Containers
+
+The backend image builds from the repository root:
 
 ```bash
 docker build --build-arg SOURCE_SHA="$(git rev-parse HEAD)" -f services/backend/Dockerfile -t budgetbuddyde/backend:local .
 ```
 
-The documentation image also builds from the repository root, using the root lockfile and Turbo dependency graph, then serves the static output with nginx:
+The documentation image also builds from the repository root. It uses the root lockfile and Turbo dependency graph, then serves the static output with nginx:
 
 ```bash
 docker build -f apps/documentation/Dockerfile -t budgetbuddyde/documentation:local .
 ```
 
-The Next.js webapp has no Dockerfile in this repository. For any separately maintained webapp image, pass `NEXT_PUBLIC_BACKEND_SERVICE_HOST` and other public Next.js build-time variables during the build; setting them only when starting a container does not change the compiled frontend. The website Dockerfile is separate and builds from `apps/website` because it serves checked-in static files directly:
+The web app has no Dockerfile in this repository. For a separately maintained web app image, pass `NEXT_PUBLIC_BACKEND_SERVICE_HOST` and other public Next.js variables during the build. Setting these variables only when you start a container does not change the compiled frontend.
+
+The website image builds from `apps/website` because it serves checked-in static files directly:
 
 ```bash
 docker build -f Dockerfile -t budgetbuddyde/website:local apps/website
 ```
 
+## MCP service
+
+Deploy the MCP service separately. Follow the [MCP cutover guide](/self-hosting/updating#standalone-mcp-cutover).
+
 ## Reverse proxy
 
-A minimal Caddy configuration routes the web app, backend and MCP service:
+A minimal Caddy configuration routes the web app, backend, and MCP service:
 
 ```text
 app.example.com {
@@ -64,7 +78,7 @@ mcp.example.com {
 }
 ```
 
-Set GitHub and Google callback registrations to `https://backend.example.com/api/auth/callback/github` and `/google`. No separate authentication process or domain is required.
+Register the GitHub and Google callbacks as `https://backend.example.com/api/auth/callback/github` and `https://backend.example.com/api/auth/callback/google`. You do not need a separate authentication process or domain.
 
 ## Rate limiting
 
@@ -77,15 +91,11 @@ Set GitHub and Google callback registrations to `https://backend.example.com/api
 | MCP (`/mcp`)                     | 120 requests/minute/IP     |
 | API keys                         | 250 requests per 5 minutes |
 
-Auth HTTP limits use `AUTH_REDIS_URL` when configured, otherwise cache `REDIS_URL`; domain limits use `REDIS_URL`. Auth export has its own strict limit. MCP uses cache Redis when configured and otherwise an in-memory limiter. Delegated REST calls use a per-user domain limit. Add browser MCP client origins to `TRUSTED_ORIGINS`; clients without an Origin header remain allowed.
+Auth HTTP limits use `AUTH_REDIS_URL` when it is set. Otherwise they use cache `REDIS_URL`. Domain limits use `REDIS_URL`. Auth export has its own strict limit.
 
-## Hosting integrations
+MCP uses cache Redis when it is configured and otherwise an in-memory limiter. Delegated REST calls use a per-user domain limit. Add browser MCP client origins to `TRUSTED_ORIGINS`. The MCP service allows clients without an `Origin` header.
 
-Deploy MCP separately using the [MCP cutover guide](/self-hosting/updating#standalone-mcp-cutover).
-
-Build the documentation image with the repository root as the Docker context, for example `docker build -f apps/documentation/Dockerfile .`. The Dockerfile needs the root `pnpm-lock.yaml`, workspace definition, and shared package manifests.
-
-## Next step
+## Next steps
 
 - [Updating](/self-hosting/updating)
 - [Troubleshooting](/self-hosting/troubleshooting)
