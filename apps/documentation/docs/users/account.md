@@ -37,6 +37,18 @@ The **Delete account** button starts a verified deletion:
 
 > **Warning:** Account deletion permanently removes your data. Export anything you want to keep first. See [Export and import data](/users/data-management).
 
+## Reports
+
+Under **Settings → Reports** / **Berichte** you can opt in to a monthly email report. The report covers the last completed calendar month in your profile time zone and is attached as an Excel workbook (`.xlsx`). Reports are disabled by default and require a verified email address.
+
+- The monthly email contains the localized workbook and no financial data in its subject or body.
+- The workbook contains the sheets `Overview` / `Übersicht`, `Transactions` / `Transaktionen`, `Recurring payments` / `Wiederkehrende Zahlungen`, `Budgets`, `Categories` / `Kategorien`, `Payment methods` / `Zahlungsmethoden`, and `Read me` / `Anleitung`.
+- Report labels, dates, and currency follow your language, time zone, and currency preferences.
+- The settings page shows the last delivery status and time. Enabling or disabling reports takes effect immediately, and disabling cancels pending deliveries.
+- Every report email includes a one-click unsubscribe link and the standard `List-Unsubscribe` headers. Unsubscribing disables reports without requiring a login.
+- A report is sent at most once per user, month, and content version. If the data for the evaluated month changes during the month, an updated report is sent; a forced redelivery sends one additional report.
+- Attachment files and signed URLs are not included in the workbook.
+
 ## Related pages
 
 - [API keys](/users/api-keys)

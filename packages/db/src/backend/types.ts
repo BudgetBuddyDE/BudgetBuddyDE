@@ -3,7 +3,7 @@ import {z} from 'zod';
 import {attachments, budgets, categories, paymentMethods, preferences, recurringPayments, transactions} from './tables';
 import {createTableSchemas} from '../utils/createTableSchemas';
 
-export {budgetType, executionPlanType} from './enums';
+export {budgetType, executionPlanType, reportDeliveryStatus} from './enums';
 
 export const CategorySchemas = createTableSchemas(categories);
 

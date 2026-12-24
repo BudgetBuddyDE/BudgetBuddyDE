@@ -24,6 +24,13 @@ const current = {
   language: 'en_US',
   timeZone: 'Europe/Berlin',
   currency: 'EUR',
+  reportEnabled: false,
+  reportOptedInAt: null,
+  reportOptedOutAt: null,
+  reportConsentVersion: null,
+  reportForceRedeliveryAt: null,
+  reportLastDeliveryAt: null,
+  reportLastDeliveryStatus: null,
   createdAt: new Date('2026-01-01T00:00:00.000Z'),
   updatedAt: new Date('2026-01-01T00:00:00.000Z'),
 };
@@ -159,5 +166,45 @@ describe('preference domain', () => {
     expect((await preference.update('user-a', {ownerId: 'user-b', onboardingCompleted: true})).status).toBe(400);
     expect(mocks.updates).toHaveLength(0);
     expect(mocks.invalidate).not.toHaveBeenCalled();
+  });
+
+  it('records consent metadata when a verified user enables reports', async () => {
+    mocks.rows[0] = {...current, emailVerified: true};
+    const result = await preference.update('user-a', {reportEnabled: true});
+
+    expect(result).toMatchObject({status: 200, data: {reportEnabled: true}});
+    expect(mocks.updates[0]).toMatchObject({reportEnabled: true, reportConsentVersion: '1'});
+    expect(mocks.updates[0].reportOptedInAt).toBeInstanceOf(Date);
+    expect(mocks.invalidate).toHaveBeenCalledExactlyOnceWith('user-a', '/api/preference');
+  });
+
+  it('rejects enabling reports when the email is not verified', async () => {
+    const result = await preference.update('user-a', {reportEnabled: true});
+
+    expect(result).toMatchObject({
+      status: 400,
+      message: 'A verified email address is required to enable email reports',
+    });
+    expect(mocks.updates).toHaveLength(0);
+    expect(mocks.invalidate).not.toHaveBeenCalled();
+  });
+
+  it('records opt-out and cancels pending deliveries when reports are disabled', async () => {
+    mocks.rows[0] = {...current, reportEnabled: true};
+    const result = await preference.update('user-a', {reportEnabled: false});
+
+    expect(result).toMatchObject({status: 200, data: {reportEnabled: false}});
+    expect(mocks.updates[0]).toMatchObject({reportEnabled: false});
+    expect(mocks.updates[0].reportOptedOutAt).toBeInstanceOf(Date);
+    expect(mocks.updates[1]).toMatchObject({status: 'failed', errorCode: 'disabled'});
+  });
+
+  it('does not change timestamps when reportEnabled keeps its current value', async () => {
+    mocks.rows[0] = {...current, reportEnabled: true};
+    await preference.update('user-a', {reportEnabled: true});
+
+    expect(mocks.updates).toHaveLength(1);
+    expect(mocks.updates[0]).not.toHaveProperty('reportOptedInAt');
+    expect(mocks.updates[0]).toMatchObject({reportEnabled: true});
   });
 });

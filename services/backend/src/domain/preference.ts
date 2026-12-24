@@ -1,6 +1,7 @@
 import {UpdatePreferencePayload} from '@budgetbuddyde/api/preference';
-import {preferences} from '@budgetbuddyde/db/backend';
-import {eq} from 'drizzle-orm';
+import {user} from '@budgetbuddyde/db/auth';
+import {preferences, reportDeliveries} from '@budgetbuddyde/db/backend';
+import {and, eq} from 'drizzle-orm';
 import {db} from '../db';
 import {invalidateDomainMutation} from './cache';
 import {normalizeResponse} from './response';
@@ -9,6 +10,9 @@ import {initializePreferences} from '../lib/preferences';
 import {ApiResponse, HTTPStatusCode} from '../models';
 
 const updateSchema = UpdatePreferencePayload;
+
+/** Consent text version stored on opt-in; increment when the wording changes. */
+export const REPORT_CONSENT_VERSION = '1';
 
 async function getOrCreate(userId: string) {
   const [current] = await db.select().from(preferences).where(eq(preferences.ownerId, userId)).limit(1);
@@ -44,14 +48,45 @@ export async function update(userId: string, input: unknown) {
     );
   }
 
-  await getOrCreate(userId);
-  const [updated] = await db
-    .update(preferences)
-    .set({...parsed.data, updatedAt: new Date()})
-    .where(eq(preferences.ownerId, userId))
-    .returning();
+  const current = await getOrCreate(userId);
+  const now = new Date();
+  const updateData: Partial<typeof preferences.$inferInsert> = {...parsed.data, updatedAt: now};
+  let disabling = false;
+
+  if (parsed.data.reportEnabled !== undefined && parsed.data.reportEnabled !== current.reportEnabled) {
+    if (parsed.data.reportEnabled) {
+      const [account] = await db
+        .select({emailVerified: user.emailVerified})
+        .from(user)
+        .where(eq(user.id, userId))
+        .limit(1);
+      if (!account?.emailVerified) {
+        return normalizeResponse(
+          ApiResponse.builder()
+            .withStatus(HTTPStatusCode.BAD_REQUEST)
+            .withMessage('A verified email address is required to enable email reports')
+            .withData([{path: ['reportEnabled'], message: 'Email address must be verified'}])
+            .build(),
+        );
+      }
+      updateData.reportOptedInAt = now;
+      updateData.reportConsentVersion = REPORT_CONSENT_VERSION;
+    } else {
+      updateData.reportOptedOutAt = now;
+      disabling = true;
+    }
+  }
+
+  const [updated] = await db.update(preferences).set(updateData).where(eq(preferences.ownerId, userId)).returning();
 
   if (!updated) throw new Error('Unable to update user preferences');
+
+  if (disabling) {
+    await db
+      .update(reportDeliveries)
+      .set({status: 'failed', errorCode: 'disabled', updatedAt: now})
+      .where(and(eq(reportDeliveries.ownerId, userId), eq(reportDeliveries.status, 'pending')));
+  }
 
   await invalidateDomainMutation(userId, '/api/preference');
   return normalizeResponse(

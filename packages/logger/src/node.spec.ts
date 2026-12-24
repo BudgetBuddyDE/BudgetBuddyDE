@@ -74,4 +74,34 @@ describe('safe auth log fields', () => {
     expect(records[1]).not.toHaveProperty('scopes');
     vi.restoreAllMocks();
   });
+
+  it('forwards allowlisted report job metadata and drops arbitrary fields', () => {
+    const records = capture();
+    const logger = createServiceLogger({service: 'test', version: '1', runtime: 'production'}, 'debug');
+    logger.info('Report delivery completed', {
+      deliveryId: '11111111-1111-4111-8111-111111111111',
+      periodKey: '2026-11',
+      status: 'sent',
+      errorCode: 'EMAIL_DELIVERY_FAILED',
+      transactionCount: 12,
+      executionCount: 3,
+      durationMs: 45,
+      ownerId: 'raw-user-id',
+      email: 'ada@example.com',
+      amount: 123.45,
+    });
+    expect(records[0]).toMatchObject({
+      deliveryId: '11111111-1111-4111-8111-111111111111',
+      periodKey: '2026-11',
+      status: 'sent',
+      errorCode: 'EMAIL_DELIVERY_FAILED',
+      transactionCount: 12,
+      executionCount: 3,
+      durationMs: 45,
+    });
+    expect(records[0]).not.toHaveProperty('ownerId');
+    expect(records[0]).not.toHaveProperty('email');
+    expect(records[0]).not.toHaveProperty('amount');
+    vi.restoreAllMocks();
+  });
 });

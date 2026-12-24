@@ -1,7 +1,19 @@
-import {boolean, date, doublePrecision, index, primaryKey, text, timestamp, uuid, varchar} from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  date,
+  doublePrecision,
+  index,
+  integer,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+  varchar,
+} from 'drizzle-orm/pg-core';
 import {uuidv7} from 'uuidv7';
 import {user} from '../auth';
-import {budgetType, executionPlanType} from './enums';
+import {budgetType, executionPlanType, reportDeliveryStatus} from './enums';
 import {backendSchema} from './schema';
 
 export const paymentMethods = backendSchema.table(
@@ -33,12 +45,48 @@ export const preferences = backendSchema.table('preference', {
   // The longest IANA time zone name is 32 characters (America/Argentina/ComodRivadavia), but we allow for some future-proofing with 64 characters.
   timeZone: varchar('time_zone', {length: 64}).default('Europe/Berlin').notNull(),
   currency: varchar({length: 3}).default('EUR').notNull(),
+  reportEnabled: boolean('report_enabled').default(false).notNull(),
+  reportOptedInAt: timestamp('report_opted_in_at', {withTimezone: true}),
+  reportOptedOutAt: timestamp('report_opted_out_at', {withTimezone: true}),
+  reportConsentVersion: varchar('report_consent_version', {length: 32}),
+  reportForceRedeliveryAt: timestamp('report_force_redelivery_at', {withTimezone: true}),
+  reportLastDeliveryAt: timestamp('report_last_delivery_at', {withTimezone: true}),
+  reportLastDeliveryStatus: varchar('report_last_delivery_status', {length: 16}),
   createdAt: timestamp('created_at', {withTimezone: true}).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', {withTimezone: true})
     .defaultNow()
     .$onUpdate(() => new Date())
     .notNull(),
 });
+
+export const reportDeliveries = backendSchema.table(
+  'report_delivery',
+  {
+    id: uuid('report_delivery_id').primaryKey().defaultRandom(),
+    ownerId: varchar('owner_id')
+      .notNull()
+      .references(() => user.id, {onDelete: 'cascade'}),
+    periodKey: varchar('period_key', {length: 7}).notNull(),
+    contentHash: varchar('content_hash', {length: 64}).notNull(),
+    deliveryKey: varchar('delivery_key').notNull(),
+    forced: boolean().default(false).notNull(),
+    forceRequestedAt: timestamp('force_requested_at', {withTimezone: true}),
+    status: reportDeliveryStatus('status').default('pending').notNull(),
+    attemptCount: integer('attempt_count').default(1).notNull(),
+    resendMessageId: varchar('resend_message_id', {length: 128}),
+    errorCode: varchar('error_code', {length: 64}),
+    createdAt: timestamp('created_at', {withTimezone: true}).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', {withTimezone: true})
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+    sentAt: timestamp('sent_at', {withTimezone: true}),
+  },
+  table => [
+    uniqueIndex('report_delivery_delivery_key_idx').on(table.deliveryKey),
+    index('report_delivery_owner_period_sent_at_idx').on(table.ownerId, table.periodKey, table.sentAt),
+  ],
+);
 
 export const categories = backendSchema.table(
   'category',

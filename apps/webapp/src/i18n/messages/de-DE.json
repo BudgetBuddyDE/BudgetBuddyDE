@@ -600,7 +600,8 @@
   },
   "ProfileHeader": {
     "profile": "Profil",
-    "apiAndMcp": "API & MCP"
+    "apiAndMcp": "API & MCP",
+    "reports": "Berichte"
   },
   "PaymentMethodTable": {
     "batchName": "Name",
@@ -887,5 +888,23 @@
     "rateLimitValue": "{count}/{duration}",
     "deleteDialogTitle": "API-Schlüssel löschen",
     "deleteDialogDescription": "Möchtest du diesen API-Schlüssel wirklich löschen? Anwendungen, die ihn verwenden, verlieren sofort den Zugriff. Diese Aktion kann nicht rückgängig gemacht werden."
+  },
+  "Reports": {
+    "title": "Berichte",
+    "description": "Erhalte monatlich einen Excel-Bericht per E-Mail.",
+    "label": "E-Mail-Berichte",
+    "consent": "Ich bin damit einverstanden, monatlich einen Bericht mit einer Excel-Arbeitsmappe für den letzten vollständigen Kalendermonat zu erhalten. Ich kann E-Mail-Berichte jederzeit deaktivieren.",
+    "privacyLink": "Datenschutzerklärung",
+    "verifiedEmailRequired": "Bitte bestätige deine E-Mail-Adresse, um E-Mail-Berichte zu aktivieren.",
+    "loading": "Berichtseinstellungen werden geladen...",
+    "loadError": "Berichtseinstellungen konnten nicht geladen werden. Bitte versuche es erneut.",
+    "saveError": "E-Mail-Berichte konnten nicht aktualisiert werden. Bitte versuche es erneut.",
+    "retry": "Erneut versuchen",
+    "savedEnabled": "E-Mail-Berichte aktiviert.",
+    "savedDisabled": "E-Mail-Berichte deaktiviert.",
+    "lastDelivery": "Letzte Zustellung",
+    "statusSent": "Gesendet",
+    "statusFailed": "Fehlgeschlagen",
+    "noDelivery": "Noch keine Zustellung."
   }
 }

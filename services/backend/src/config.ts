@@ -23,6 +23,15 @@ function getRequiredEnvironmentValue(environment: NodeJS.ProcessEnv, name: strin
   return value;
 }
 
+function getPositiveInteger(environment: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const raw = getOptionalEnvironmentValue(environment, name);
+  if (raw === undefined) return fallback;
+  if (!/^\d+$/.test(raw)) throw new Error(`${name} must be a positive integer`);
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value <= 0) throw new Error(`${name} must be a positive integer`);
+  return value;
+}
+
 /** Complete, centrally constructed runtime configuration for the backend service. */
 export class AppConfig extends BackendConfig {
   public readonly auth: {
@@ -85,8 +94,28 @@ export class AppConfig extends BackendConfig {
     maxPageSize: number;
   };
   public readonly timezone: string;
+  public readonly reports: {
+    enabled: boolean;
+    from: string;
+    unsubscribeSecret?: string;
+    maxTransactions: number;
+    maxExecutions: number;
+    maxWorkbookBytes: number;
+    userBatchSize: number;
+    dataConcurrency: number;
+    workbookConcurrency: number;
+    deliveryConcurrency: number;
+    leaseTimeoutMinutes: number;
+    workerPoolSize: number;
+    workerQueueSize: number;
+  };
   public readonly jobs: {
     recurringPayments: {
+      name: string;
+      schedule: string;
+      timezone: string;
+    };
+    reportEmails: {
       name: string;
       schedule: string;
       timezone: string;
@@ -151,6 +180,7 @@ export class AppConfig extends BackendConfig {
     export: exportConfig,
     pagination,
     timezone,
+    reports,
     jobs,
     cache,
     attachments,
@@ -172,6 +202,7 @@ export class AppConfig extends BackendConfig {
       | 'export'
       | 'pagination'
       | 'timezone'
+      | 'reports'
       | 'jobs'
       | 'cache'
       | 'attachments'
@@ -191,6 +222,7 @@ export class AppConfig extends BackendConfig {
     this.export = exportConfig;
     this.pagination = pagination;
     this.timezone = timezone;
+    this.reports = reports;
     this.jobs = jobs;
     this.cache = cache;
     this.attachments = attachments;
@@ -241,6 +273,36 @@ export class AppConfig extends BackendConfig {
     const serviceSecret = getOptionalEnvironmentValue(environment, 'MCP_SERVICE_SECRET');
     if (serviceSecret && !/^[!-~]{32,}$/.test(serviceSecret))
       throw new Error('MCP_SERVICE_SECRET must contain at least 32 printable ASCII characters');
+    const reportEmailsEnabled = getOptionalEnvironmentValue(environment, 'REPORT_EMAILS_ENABLED') === 'true';
+    const reportUnsubscribeSecret = getOptionalEnvironmentValue(environment, 'REPORT_UNSUBSCRIBE_SECRET');
+    if (
+      reportUnsubscribeSecret &&
+      (!/^[!-~]{32,}$/.test(reportUnsubscribeSecret) ||
+        /(replace[-_ ]?with|change[-_ ]?me|example|placeholder)/i.test(reportUnsubscribeSecret))
+    ) {
+      throw new Error(
+        'REPORT_UNSUBSCRIBE_SECRET must contain at least 32 printable ASCII characters and must not be an example placeholder',
+      );
+    }
+    if (reportEmailsEnabled && !reportUnsubscribeSecret) throw new EnvironmentNotSetError('REPORT_UNSUBSCRIBE_SECRET');
+    const reportEmailFrom =
+      getOptionalEnvironmentValue(environment, 'REPORT_EMAIL_FROM') ??
+      (runtime === 'production' ? 'Reports <reports@mail.budget-buddy.de>' : 'Acme <onboarding@resend.dev>');
+    const reportsConfig: AppConfig['reports'] = {
+      enabled: reportEmailsEnabled,
+      from: reportEmailFrom,
+      unsubscribeSecret: reportUnsubscribeSecret,
+      maxTransactions: getPositiveInteger(environment, 'REPORT_MAX_TRANSACTIONS', 10_000),
+      maxExecutions: getPositiveInteger(environment, 'REPORT_MAX_EXECUTIONS', 10_000),
+      maxWorkbookBytes: getPositiveInteger(environment, 'REPORT_MAX_WORKBOOK_BYTES', 10 * 1024 * 1024),
+      userBatchSize: getPositiveInteger(environment, 'REPORT_USER_BATCH_SIZE', 25),
+      dataConcurrency: getPositiveInteger(environment, 'REPORT_DATA_CONCURRENCY', 4),
+      workbookConcurrency: getPositiveInteger(environment, 'REPORT_WORKBOOK_CONCURRENCY', 2),
+      deliveryConcurrency: getPositiveInteger(environment, 'REPORT_DELIVERY_CONCURRENCY', 4),
+      leaseTimeoutMinutes: getPositiveInteger(environment, 'REPORT_LEASE_TIMEOUT_MINUTES', 15),
+      workerPoolSize: getPositiveInteger(environment, 'REPORT_WORKER_POOL_SIZE', 2),
+      workerQueueSize: getPositiveInteger(environment, 'REPORT_WORKER_QUEUE_SIZE', 8),
+    };
     return new AppConfig({
       service,
       version,
@@ -361,10 +423,16 @@ export class AppConfig extends BackendConfig {
         attachmentConcurrency: 4,
       },
       timezone,
+      reports: reportsConfig,
       jobs: {
         recurringPayments: {
           name: 'process-recurring-payments',
           schedule: '30 1 * * *',
+          timezone,
+        },
+        reportEmails: {
+          name: 'send-monthly-reports',
+          schedule: '0 2 * * *',
           timezone,
         },
       },

@@ -102,6 +102,19 @@ Production HTTP limits use Redis. Auth HTTP limits use `AUTH_REDIS_URL` when set
 
 Paged entity lists live in Redux Toolkit slices (transactions, categories, payment methods, recurring payments, budgets). Component-only state such as open dialogs stays local. Server route pages parse URL and search filters, prefetch data, and pass it to client components.
 
+## Monthly email reports
+
+The backend schedules a daily report job (`0 2 * * *` in `config.timezone`) when `REPORT_EMAILS_ENABLED=true`. It evaluates the last completed calendar month in each enabled user's time zone and never sends reports for months that ended before the latest opt-in.
+
+- Enabled users and their report data are loaded in keyset-paginated batches with owner-scoped set-based queries. Concurrency limits for data loading, workbook generation, and email delivery are configurable.
+- The deterministic report dataset is hashed with SHA-256 using canonical JSON. Volatile values such as generation time, Resend metadata, delivery IDs, and styling are excluded.
+- Delivered reports and idempotency keys live in `budgetbuddy_backend.report_delivery`. Normal delivery keys are `owner_id:period_key:content_hash`; forced redeliveries use `owner_id:period_key:force:<force_requested_at>`.
+- The job sends a report only on first delivery, when the content hash changes for the evaluated month, or when `report_force_redelivery_at` is set. Unchanged reports skip workbook generation and email delivery. Successful forced sends clear the matching timestamp.
+- Delivery rows are reserved with short atomic `INSERT ... ON CONFLICT DO NOTHING` statements and `UPDATE ... RETURNING` claims, without holding a database transaction during workbook generation or email delivery. Failed rows and `pending` rows older than the lease timeout (default 15 minutes) can be reclaimed. Multiple backend instances are supported without a distributed lock.
+- CPU-heavy Excel workbook generation runs in `exceljs` inside a reusable, bounded `worker_threads` pool. Reports are limited to 10,000 transactions, 10,000 execution rows, and a 10 MB workbook; exceeding a limit marks the delivery failed without sending a partial workbook.
+- Emails go through Resend with the workbook attachment, a deterministic idempotency key derived from the delivery key, and `List-Unsubscribe` / `List-Unsubscribe-Post` headers. The signed unsubscribe token uses `REPORT_UNSUBSCRIBE_SECRET`, has no short expiry, and is handled by `POST /api/report/unsubscribe` outside domain authentication. `GET` redirects to the report settings.
+- Logs include delivery ID, owner pseudonym, period key, status, duration, row counts, and sanitized error codes only. They never contain amounts, receivers, information text, email addresses, raw user IDs, or the workbook.
+
 ## Next steps
 
 - [Workspaces](/developers/workspaces)

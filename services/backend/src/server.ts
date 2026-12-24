@@ -14,7 +14,9 @@ import {config} from './config';
 import {checkConnection, pool} from './db';
 import {closeRedis, getAuthRedisClient, getRedisClient} from './db/redis';
 import {processRecurringPayments} from './jobs/processRecurringPayments';
+import {processMonthlyReports} from './jobs/sendMonthlyReports';
 import {logger} from './lib/logger';
+import {closeReportWorkbookPool} from './lib/reports/workbookPool';
 import {destroyS3Client} from './lib/s3';
 import {cacheResponse, handleError, invalidateCache, logRequest, servedBy, setRequestContext} from './middleware';
 import {ApiResponse, HTTPStatusCode} from './models';
@@ -30,6 +32,7 @@ import {
   PaymentMethodRouter,
   PreferenceRouter,
   RecurringPaymentRouter,
+  ReportRouter,
   TransactionRouter,
 } from './router';
 
@@ -147,6 +150,9 @@ export function createApp(): Express {
     logger.info('Rate limiting is enabled.');
   } else logger.warn('Rate limiting is disabled. Make sure to enable it in production to prevent abuse.');
 
+  // Public one-click unsubscribe route stays outside domain authentication and response caching.
+  app.use('/api/report', ReportRouter);
+
   app.head('/health', (_req, res) => {
     res.status(HTTPStatusCode.OK).end();
   });
@@ -199,14 +205,14 @@ export function createApp(): Express {
   return app;
 }
 
-let scheduledJob: ReturnType<typeof cron.schedule> | undefined;
+const scheduledJobs: Array<ReturnType<typeof cron.schedule>> = [];
 
 async function stopServer(server: Server, signal: NodeJS.Signals): Promise<void> {
   logger.info('Received %s, shutting down gracefully', signal);
-  scheduledJob?.stop();
+  for (const job of scheduledJobs.splice(0)) job.stop();
   const closed = new Promise<void>(resolve => server.close(() => resolve()));
   await closed;
-  await Promise.allSettled([pool.end(), closeRedis()]);
+  await Promise.allSettled([pool.end(), closeRedis(), closeReportWorkbookPool()]);
   destroyS3Client();
   logger.info('Shutdown complete');
   await stopTelemetry?.();
@@ -229,10 +235,12 @@ export function startServer(): Server {
     logger.info('%s is available under http://localhost:%d', config.service, config.port, {...options});
 
     const recurringPaymentsJob = config.jobs.recurringPayments;
-    scheduledJob = cron.schedule(recurringPaymentsJob.schedule, processRecurringPayments, {
-      name: recurringPaymentsJob.name,
-      timezone: recurringPaymentsJob.timezone,
-    });
+    scheduledJobs.push(
+      cron.schedule(recurringPaymentsJob.schedule, processRecurringPayments, {
+        name: recurringPaymentsJob.name,
+        timezone: recurringPaymentsJob.timezone,
+      }),
+    );
     logger.info(
       'Scheduled job "%s" with schedule "%s" (%s timezone)',
       recurringPaymentsJob.name,
@@ -244,6 +252,27 @@ export function startServer(): Server {
         timezone: recurringPaymentsJob.timezone,
       },
     );
+
+    if (config.reports?.enabled && config.jobs.reportEmails) {
+      const reportEmailsJob = config.jobs.reportEmails;
+      scheduledJobs.push(
+        cron.schedule(reportEmailsJob.schedule, () => void processMonthlyReports(), {
+          name: reportEmailsJob.name,
+          timezone: reportEmailsJob.timezone,
+        }),
+      );
+      logger.info(
+        'Scheduled job "%s" with schedule "%s" (%s timezone)',
+        reportEmailsJob.name,
+        reportEmailsJob.schedule,
+        reportEmailsJob.timezone,
+        {
+          job: reportEmailsJob.name,
+          schedule: reportEmailsJob.schedule,
+          timezone: reportEmailsJob.timezone,
+        },
+      );
+    }
   });
 
   const shutdown = (signal: NodeJS.Signals) => {
