@@ -156,6 +156,17 @@ describe('AppConfig', () => {
   });
 
   it('parses report email configuration and validates limits', () => {
+    const secret = 'dedicated-report-test-secret-0123456789';
+    expect(() => createConfig({AUTH_SECRET: secret, REPORT_UNSUBSCRIBE_SECRET: secret})).toThrow('dedicated secret');
+    expect(() =>
+      createConfig({
+        NODE_ENV: 'production',
+        BASE_URL: 'http://api.example.org',
+        TRUSTED_ORIGINS: 'https://app.example.org',
+        REPORT_EMAILS_ENABLED: 'true',
+        REPORT_UNSUBSCRIBE_SECRET: secret,
+      }),
+    ).toThrow('HTTPS');
     const config = createConfig({
       REPORT_EMAILS_ENABLED: 'true',
       REPORT_UNSUBSCRIBE_SECRET: 'unsubscribe-secret-unit-test-0123456789',

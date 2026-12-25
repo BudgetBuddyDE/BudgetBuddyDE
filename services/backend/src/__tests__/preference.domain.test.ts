@@ -51,7 +51,7 @@ describe('preference domain', () => {
             where: (predicate: Parameters<PgDialect['sqlToQuery']>[0]) => {
               const ownerId = new PgDialect().sqlToQuery(predicate).params[0];
               const rows = mocks.rows.filter(row => row.ownerId === ownerId);
-              return {limit: async () => rows};
+              return {limit: () => Object.assign(Promise.resolve(rows), {for: async () => rows})};
             },
           }),
         }) as never,
@@ -105,7 +105,6 @@ describe('preference domain', () => {
     expect(mocks.inserted).toEqual([{ownerId: 'legacy-user', onboardingCompleted: true}]);
     expect(result).toMatchObject({status: 200, data: {ownerId: 'legacy-user', onboardingCompleted: true}});
     expect(mocks.warn).toHaveBeenCalledExactlyOnceWith('User preferences missing; initializing legacy defaults', {
-      userId: 'legacy-user',
       event: 'preferences.missing',
     });
     expect(result.data).toMatchObject({language: 'en_US', timeZone: 'Europe/Berlin', currency: 'EUR'});
@@ -136,7 +135,6 @@ describe('preference domain', () => {
       data: {ownerId: 'new-user', onboardingCompleted: true},
     });
     expect(mocks.warn).toHaveBeenCalledWith('User preferences missing; initializing legacy defaults', {
-      userId: 'new-user',
       event: 'preferences.missing',
     });
   });
@@ -176,7 +174,7 @@ describe('preference domain', () => {
     const result = await preference.update('user-a', {reportEnabled: true});
 
     expect(result).toMatchObject({status: 200, data: {reportEnabled: true}});
-    expect(mocks.updates[0]).toMatchObject({reportEnabled: true, reportConsentVersion: '1'});
+    expect(mocks.updates[0]).toMatchObject({reportEnabled: true, reportConsentVersion: '2'});
     expect(mocks.updates[0].reportOptedInAt).toBeInstanceOf(Date);
     expect(mocks.invalidate).toHaveBeenCalledExactlyOnceWith('user-a', '/api/preference');
   });
@@ -197,7 +195,7 @@ describe('preference domain', () => {
     const result = await preference.update('user-a', {reportEnabled: false});
 
     expect(result).toMatchObject({status: 200, data: {reportEnabled: false}});
-    expect(mocks.updates[0]).toMatchObject({reportEnabled: false});
+    expect(mocks.updates[0]).toMatchObject({reportEnabled: false, reportForceRedeliveryAt: null});
     expect(mocks.updates[0].reportOptedOutAt).toBeInstanceOf(Date);
     expect(mocks.updates[1]).toMatchObject({status: 'failed', errorCode: 'disabled'});
   });

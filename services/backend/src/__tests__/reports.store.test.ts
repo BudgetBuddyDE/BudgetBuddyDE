@@ -116,19 +116,35 @@ describe('report delivery store', () => {
 
     const clearForce = updateChain();
     db.update.mockReturnValueOnce(clearForce.chain as never);
-    await store.clearForceRedelivery('user-a', new Date(), new Date());
+    const request = '2026-12-24T10:00:00.123456Z';
+    await store.clearForceRedelivery('user-a', request, new Date());
     expect(clearForce.calls.set).toMatchObject({reportForceRedeliveryAt: null});
-    expect(new PgDialect().sqlToQuery(clearForce.calls.where as never).sql).toContain('date_trunc');
+    expect(new PgDialect().sqlToQuery(clearForce.calls.where as never).params).toContain(request);
     expect(invalidateUserCaches).toHaveBeenCalledTimes(3);
   });
 
   it('checks whether reports are still enabled and unsubscribes atomically', async () => {
-    db.select.mockReturnValueOnce(selectChain([{reportEnabled: true}]) as never);
-    await expect(store.isReportEnabled('user-a')).resolves.toBe(true);
-    db.select.mockReturnValueOnce(selectChain([{reportEnabled: false}]) as never);
-    await expect(store.isReportEnabled('user-a')).resolves.toBe(false);
+    const recipient = {
+      ownerId: 'user-a',
+      email: 'a@example.org',
+      emailVerified: true,
+      reportOptedInAt: new Date(),
+      reportForceRedeliveryAt: null,
+      language: 'en_US',
+      currency: 'EUR',
+      timeZone: 'UTC',
+    };
+    const claim = {id: 'd1', attemptCount: 3};
+    const calls: Record<string, unknown> = {};
+    db.select.mockReturnValueOnce(selectChain([{reportEnabled: true}], calls) as never);
+    await expect(store.canDeliverReport(recipient, claim)).resolves.toBe(true);
+    const query = new PgDialect().sqlToQuery(calls.where as never);
+    expect(query.params).toEqual(
+      expect.arrayContaining(['user-a', recipient.email, 'd1', 3, 'pending', recipient.reportOptedInAt.toISOString()]),
+    );
+    expect(query.sql).toContain('email_verified');
     db.select.mockReturnValueOnce(selectChain([]) as never);
-    await expect(store.isReportEnabled('user-a')).resolves.toBe(false);
+    await expect(store.canDeliverReport(recipient, claim)).resolves.toBe(false);
 
     const prefUpdate = updateChain();
     const deliveryUpdate = updateChain();

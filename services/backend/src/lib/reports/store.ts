@@ -12,7 +12,7 @@ export interface IEnabledReportUser {
   currency: string;
   timeZone: string;
   reportOptedInAt: Date | null;
-  reportForceRedeliveryAt: Date | null;
+  reportForceRedeliveryAt: string | null;
 }
 
 export interface IClaimedDelivery {
@@ -38,7 +38,8 @@ export async function loadEnabledReportUsers(
       currency: preferences.currency,
       timeZone: preferences.timeZone,
       reportOptedInAt: preferences.reportOptedInAt,
-      reportForceRedeliveryAt: preferences.reportForceRedeliveryAt,
+      // Preserve PostgreSQL microseconds for both the delivery key and compare-and-clear.
+      reportForceRedeliveryAt: sql<string | null>`to_char(${preferences.reportForceRedeliveryAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
     })
     .from(preferences)
     .innerJoin(user, eq(preferences.ownerId, user.id))
@@ -72,7 +73,7 @@ export async function reserveDelivery(input: {
   contentHash: string;
   deliveryKey: string;
   forced: boolean;
-  forceRequestedAt: Date | null;
+  forceRequestedAt: string | null;
   now: Date;
 }): Promise<IClaimedDelivery | undefined> {
   const [row] = await db
@@ -83,7 +84,7 @@ export async function reserveDelivery(input: {
       contentHash: input.contentHash,
       deliveryKey: input.deliveryKey,
       forced: input.forced,
-      forceRequestedAt: input.forceRequestedAt,
+      forceRequestedAt: input.forceRequestedAt ? sql`${input.forceRequestedAt}::timestamptz` : null,
       status: 'pending',
       attemptCount: 1,
       createdAt: input.now,
@@ -201,7 +202,7 @@ export async function recordPreferenceDelivery(
 
 export async function clearForceRedelivery(
   ownerId: string,
-  forceRequestedAt: Date,
+  forceRequestedAt: string,
   now: Date,
 ): Promise<void> {
   await db
@@ -210,17 +211,27 @@ export async function clearForceRedelivery(
     .where(
       and(
         eq(preferences.ownerId, ownerId),
-        sql`date_trunc('milliseconds', ${preferences.reportForceRedeliveryAt}) = ${forceRequestedAt}`,
+        sql`${preferences.reportForceRedeliveryAt} = ${forceRequestedAt}::timestamptz`,
       ),
     );
   await invalidateUserCaches(ownerId, ['/api/preference']);
 }
 
-export async function isReportEnabled(ownerId: string): Promise<boolean> {
+export async function canDeliverReport(recipient: IEnabledReportUser, claim: Pick<IClaimedDelivery, 'id' | 'attemptCount'>): Promise<boolean> {
+  if (!recipient.reportOptedInAt) return false;
   const [row] = await db
     .select({reportEnabled: preferences.reportEnabled})
     .from(preferences)
-    .where(eq(preferences.ownerId, ownerId))
+    .innerJoin(user, eq(user.id, preferences.ownerId))
+    .innerJoin(reportDeliveries, eq(reportDeliveries.ownerId, preferences.ownerId))
+    .where(and(
+      eq(preferences.ownerId, recipient.ownerId), eq(preferences.reportEnabled, true),
+      eq(preferences.reportOptedInAt, recipient.reportOptedInAt),
+      eq(user.emailVerified, true), eq(user.email, recipient.email),
+      eq(reportDeliveries.id, claim.id), eq(reportDeliveries.attemptCount, claim.attemptCount),
+      eq(reportDeliveries.status, 'pending'),
+      sql`${preferences.reportForceRedeliveryAt} is not distinct from ${reportDeliveries.forceRequestedAt}`,
+    ))
     .limit(1);
   return row?.reportEnabled === true;
 }
@@ -230,8 +241,8 @@ export async function unsubscribeReports(ownerId: string, now: Date, errorCode: 
   await db.transaction(async tx => {
     await tx
       .update(preferences)
-      .set({reportEnabled: false, reportOptedOutAt: now, updatedAt: now})
-      .where(eq(preferences.ownerId, ownerId));
+      .set({reportEnabled: false, reportOptedOutAt: now, reportForceRedeliveryAt: null, updatedAt: now})
+      .where(and(eq(preferences.ownerId, ownerId), eq(preferences.reportEnabled,true)));
     await tx
       .update(reportDeliveries)
       .set({status: 'failed', errorCode, updatedAt: now})

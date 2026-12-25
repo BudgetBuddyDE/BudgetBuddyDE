@@ -52,15 +52,13 @@ export function buildReportEmailContent(
   const privacyText = german
     ? 'Die E-Mail enthält keine Finanzdaten im Text. Alle Beträge stehen ausschließlich in der angehängten Arbeitsmappe.'
     : 'This email does not contain financial data in its body. All amounts are only in the attached workbook.';
-  const unsubscribeText = german ? 'Berichte mit einem Klick abbestellen' : 'Unsubscribe from reports with one click';
   const html = [
     `<p>${greeting}</p>`,
     `<p>${escapeHtml(body)}</p>`,
     `<p>${escapeHtml(privacyText)}</p>`,
-    `<p><a href="${escapeHtml(settingsUrl)}">BudgetBuddy</a></p>`,
-    `<p><a href="${escapeHtml(unsubscribeUrl)}">${escapeHtml(unsubscribeText)}</a></p>`,
+    `<p><a href="${escapeHtml(settingsUrl)}">${settingsText}</a></p>`,
   ].join('');
-  const text = [greeting, body, privacyText, `${settingsText} ${settingsUrl}`, `${unsubscribeText}: ${unsubscribeUrl}`].join(
+  const text = [greeting, body, privacyText, `${settingsText} ${settingsUrl}`].join(
     '\n\n',
   );
   return {

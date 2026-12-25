@@ -60,7 +60,9 @@ describe('report email content', () => {
     expect(content.filename).toBe('budgetbuddy-report-2026-11-01_2026-11-30.xlsx');
     expect(content.text).toContain('11/01/2026 - 11/30/2026');
     expect(content.text).toContain('https://app.example/settings/reports');
-    expect(content.html).toContain('&amp;b=1');
+    expect(content.html).toContain('https://app.example/settings/reports');
+    expect(content.html + content.text).not.toContain('token=');
+    expect(content.unsubscribeUrl).toContain('token=a&b=1');
     expect(`${content.subject} ${content.html} ${content.text}`).not.toMatch(/€|EUR|12[.,]50|1000/);
   });
 

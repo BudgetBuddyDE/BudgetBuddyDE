@@ -30,7 +30,7 @@ const mocks = vi.hoisted(() => ({
   markDeliveryFailed: vi.fn(),
   recordPreferenceDelivery: vi.fn(),
   clearForceRedelivery: vi.fn(),
-  isReportEnabled: vi.fn(),
+  canDeliverReport: vi.fn(),
   loadReportDatasets: vi.fn(),
   computeContentHash: vi.fn(),
   assertDatasetWithinLimits: vi.fn(),
@@ -61,7 +61,7 @@ vi.mock('../lib/reports/store', () => ({
   markDeliveryFailed: mocks.markDeliveryFailed,
   recordPreferenceDelivery: mocks.recordPreferenceDelivery,
   clearForceRedelivery: mocks.clearForceRedelivery,
-  isReportEnabled: mocks.isReportEnabled,
+  canDeliverReport: mocks.canDeliverReport,
 }));
 vi.mock('../lib/reports/dataset', () => ({
   loadReportDatasets: mocks.loadReportDatasets,
@@ -85,7 +85,7 @@ function makeUser(overrides: Record<string, unknown> = {}) {
     currency: 'EUR',
     timeZone: 'Europe/Berlin',
     reportOptedInAt: new Date('2026-01-01T00:00:00.000Z'),
-    reportForceRedeliveryAt: null as Date | null,
+    reportForceRedeliveryAt: null as string | null,
     ...overrides,
   };
 }
@@ -135,7 +135,7 @@ beforeEach(() => {
   mocks.markDeliveryFailed.mockReset().mockResolvedValue(true);
   mocks.recordPreferenceDelivery.mockReset().mockResolvedValue(undefined);
   mocks.clearForceRedelivery.mockReset().mockResolvedValue(undefined);
-  mocks.isReportEnabled.mockReset().mockResolvedValue(true);
+  mocks.canDeliverReport.mockReset().mockResolvedValue(true);
   mocks.loadReportDatasets.mockReset().mockImplementation(async (users: {ownerId: string}[]) => {
     return {datasets: new Map(users.map(user => [user.ownerId, makeDataset()])), failures: new Map()};
   });
@@ -198,7 +198,7 @@ describe('processMonthlyReports', () => {
   });
 
   it('sends one extra forced report and clears the matching flag', async () => {
-    const forceAt = new Date('2026-12-24T10:00:00.000Z');
+    const forceAt = '2026-12-24T10:00:00.123456Z';
     mocks.loadEnabledReportUsers
       .mockReset()
       .mockResolvedValueOnce([makeUser({reportForceRedeliveryAt: forceAt})])
@@ -212,14 +212,14 @@ describe('processMonthlyReports', () => {
       expect.objectContaining({
         forced: true,
         forceRequestedAt: forceAt,
-        deliveryKey: `user-a:2026-11:force:${forceAt.toISOString()}`,
+        deliveryKey: `user-a:2026-11:force:${forceAt}`,
       }),
     );
     expect(mocks.clearForceRedelivery).toHaveBeenCalledWith('user-a', forceAt, now);
   });
 
   it('skips duplicate sent reservations and clears a stale forced flag', async () => {
-    const forceAt = new Date('2026-12-24T10:00:00.000Z');
+    const forceAt = '2026-12-24T10:00:00.123456Z';
     mocks.loadEnabledReportUsers
       .mockReset()
       .mockResolvedValueOnce([makeUser({reportForceRedeliveryAt: forceAt})])
@@ -275,7 +275,7 @@ describe('processMonthlyReports', () => {
   });
 
   it('does not send when reports were disabled mid-flight or unsubscribe secret is missing', async () => {
-    mocks.isReportEnabled.mockResolvedValueOnce(false);
+    mocks.canDeliverReport.mockResolvedValueOnce(false);
     expect(await processMonthlyReports(now, () => now)).toMatchObject({failed: 1});
     expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 1, 'DISABLED', now);
     expect(mocks.generate).not.toHaveBeenCalled();
@@ -288,7 +288,7 @@ describe('processMonthlyReports', () => {
   });
 
   it('does not send when reports are disabled while the workbook is generated', async () => {
-    mocks.isReportEnabled.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    mocks.canDeliverReport.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     expect(await processMonthlyReports(now, () => now)).toMatchObject({failed: 1});
     expect(mocks.generate).toHaveBeenCalledOnce();
     expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 1, 'DISABLED', now);
@@ -349,6 +349,7 @@ describe('processMonthlyReports', () => {
   });
 
   it('reports preflight limit failures without generating a workbook', async () => {
+    mocks.findLatestSuccessfulDelivery.mockResolvedValueOnce({contentHash: 'hash-1'});
     mocks.loadReportDatasets.mockResolvedValueOnce({
       datasets: new Map(),
       failures: new Map([['user-a', 'TRANSACTION_LIMIT_EXCEEDED']]),
@@ -360,7 +361,7 @@ describe('processMonthlyReports', () => {
   });
 
   it('ignores stale claims that no longer own the pending delivery', async () => {
-    mocks.isReportEnabled.mockResolvedValueOnce(false);
+    mocks.canDeliverReport.mockResolvedValueOnce(false);
     mocks.markDeliveryFailed.mockResolvedValueOnce(false);
     expect(await processMonthlyReports(now, () => now)).toMatchObject({skippedDuplicate: 1});
     expect(mocks.recordPreferenceDelivery).not.toHaveBeenCalled();

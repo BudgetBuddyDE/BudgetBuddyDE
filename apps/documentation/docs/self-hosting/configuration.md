@@ -49,6 +49,8 @@ The backend serves domain routes and Better Auth under `/api/auth/*`. It uses on
 
 All five `AWS_*` values must be set together for attachments. Auth and cache Redis may use the same server with separate database indices.
 
+When reports are enabled in production, use HTTPS for `BASE_URL` and the first `TRUSTED_ORIGINS` entry. Generate a separate `REPORT_UNSUBSCRIBE_SECRET` using `openssl rand -hex 32`. Keep it configured during pauses so existing unsubscribe requests still work.
+
 For monthly reports, deploy the migration and backend with `REPORT_EMAILS_ENABLED=false` first. Configure `REPORT_UNSUBSCRIBE_SECRET` and, in production, a verified `REPORT_EMAIL_FROM` domain in Resend. Deploy and verify the web app settings, test with a test account, then set `REPORT_EMAILS_ENABLED=true` and monitor job duration, throughput, failures, and memory usage.
 
 ## MCP endpoint

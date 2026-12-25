@@ -11,7 +11,7 @@ import {
   clearForceRedelivery,
   findDeliveryByKey,
   findLatestSuccessfulDelivery,
-  isReportEnabled,
+  canDeliverReport,
   loadEnabledReportUsers,
   markDeliveryFailed,
   markDeliverySent,
@@ -46,40 +46,13 @@ function errorCodeFrom(error: unknown, fallback: TReportErrorCode): TReportError
   return error instanceof ReportError ? error.code : fallback;
 }
 
-function createFailureDataset(user: IReportUser): IReportDataset {
-  return {
-    version: 1,
-    periodKey: user.period.key,
-    periodStart: user.period.startDate,
-    periodEnd: user.period.endDate,
-    language: user.language,
-    currency: user.currency,
-    timeZone: user.timeZone,
-    transactions: [],
-    recurringPayments: [],
-    budgets: [],
-    categoryTotals: [],
-    paymentMethodTotals: [],
-    overview: {
-      transactionCount: 0,
-      incomeTotal: 0,
-      expenseTotal: 0,
-      netTotal: 0,
-      executionCount: 0,
-      executionTotal: 0,
-      budgetCount: 0,
-      budgetsOverTarget: 0,
-    },
-  };
-}
-
 async function markFailed(
   user: IReportUser,
   delivery: IClaimIdentity,
   errorCode: TReportErrorCode,
   clock: () => Date,
   started: number,
-  dataset: IReportDataset,
+  dataset: IReportDataset | undefined,
 ): Promise<'failed' | 'skipped_duplicate'> {
   const now = clock();
   const updated = await markDeliveryFailed(delivery.id, delivery.attemptCount, errorCode, now);
@@ -97,8 +70,8 @@ async function markFailed(
     periodKey: user.period.key,
     status: 'failed',
     errorCode,
-    transactionCount: dataset.overview.transactionCount,
-    executionCount: dataset.overview.executionCount,
+    transactionCount: dataset?.overview.transactionCount,
+    executionCount: dataset?.overview.executionCount,
     durationMs: Math.round(performance.now() - started),
   });
   return 'failed';
@@ -106,24 +79,27 @@ async function markFailed(
 
 async function deliverReport(
   user: IReportUser,
-  dataset: IReportDataset,
+  dataset: IReportDataset | undefined,
   workbookLimiter: <T>(task: () => Promise<T>) => Promise<T>,
   clock: () => Date,
   preflightError?: TReportErrorCode,
 ): Promise<'sent' | 'skipped_unchanged' | 'skipped_duplicate' | 'failed'> {
   const started = performance.now();
-  const contentHash = computeContentHash(dataset);
+  // A limit failure must never collide with an already delivered empty month.
+  const contentHash = dataset
+    ? computeContentHash(dataset)
+    : createHash('sha256').update(`limit:${preflightError}`).digest('hex');
   const forceAt = user.reportForceRedeliveryAt;
   const forced = forceAt !== null;
 
-  if (!forced) {
+  if (!forced && dataset) {
     const latest = await findLatestSuccessfulDelivery(user.ownerId, user.period.key);
     if (latest?.contentHash === contentHash) {
       logger.info('Report delivery skipped', {
         periodKey: user.period.key,
         status: 'skipped_unchanged',
-        transactionCount: dataset.overview.transactionCount,
-        executionCount: dataset.overview.executionCount,
+        transactionCount: dataset?.overview.transactionCount,
+        executionCount: dataset?.overview.executionCount,
         durationMs: Math.round(performance.now() - started),
       });
       return 'skipped_unchanged';
@@ -131,7 +107,7 @@ async function deliverReport(
   }
 
   const deliveryKey = forced
-    ? `${user.ownerId}:${user.period.key}:force:${forceAt.toISOString()}`
+    ? `${user.ownerId}:${user.period.key}:force:${forceAt}`
     : `${user.ownerId}:${user.period.key}:${contentHash}`;
   let delivery = await reserveDelivery({
     ownerId: user.ownerId,
@@ -168,8 +144,8 @@ async function deliverReport(
   }
 
   const claim: IClaimIdentity = {id: delivery.id, attemptCount: delivery.attemptCount};
-  if (preflightError) {
-    return markFailed(user, claim, preflightError, clock, started, dataset);
+  if (!dataset) {
+    return markFailed(user, claim, preflightError ?? 'WORKBOOK_GENERATION_FAILED', clock, started, dataset);
   }
 
   try {
@@ -178,7 +154,7 @@ async function deliverReport(
     return markFailed(user, claim, errorCodeFrom(error, 'WORKBOOK_GENERATION_FAILED'), clock, started, dataset);
   }
 
-  if (!(await isReportEnabled(user.ownerId))) {
+  if (!(await canDeliverReport(user, claim))) {
     return markFailed(user, claim, 'DISABLED', clock, started, dataset);
   }
 
@@ -197,7 +173,7 @@ async function deliverReport(
     return markFailed(user, claim, errorCodeFrom(error, 'WORKBOOK_GENERATION_FAILED'), clock, started, dataset);
   }
 
-  if (!(await isReportEnabled(user.ownerId))) {
+  if (!(await canDeliverReport(user, claim))) {
     return markFailed(user, claim, 'DISABLED', clock, started, dataset);
   }
 
@@ -281,8 +257,8 @@ async function deliverReport(
     deliveryId: claim.id,
     periodKey: user.period.key,
     status: 'sent',
-    transactionCount: dataset.overview.transactionCount,
-    executionCount: dataset.overview.executionCount,
+    transactionCount: dataset?.overview.transactionCount,
+    executionCount: dataset?.overview.executionCount,
     durationMs: Math.round(performance.now() - started),
   });
   return 'sent';
@@ -326,8 +302,8 @@ async function processReports(now: Date, clock: () => Date): Promise<IReportJobS
         );
         const results = await mapWithConcurrencySettled(eligible, config.reports.deliveryConcurrency, async user => {
           const failure = batch.failures.get(user.ownerId);
-          const dataset = batch.datasets.get(user.ownerId) ?? (failure ? createFailureDataset(user) : undefined);
-          if (!dataset) return 'failed' as const;
+          const dataset = batch.datasets.get(user.ownerId);
+          if (!dataset && !failure) return 'failed' as const;
           return requestScope(() => {
             identify(pseudonym(user.ownerId));
             return operation(

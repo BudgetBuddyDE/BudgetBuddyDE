@@ -282,6 +282,21 @@ export class AppConfig extends BackendConfig {
     const reportUnsubscribeSecret = getOptionalEnvironmentValue(environment, 'REPORT_UNSUBSCRIBE_SECRET');
     if (
       reportUnsubscribeSecret &&
+      [environment.AUTH_SECRET?.trim(), serviceSecret, environment.RESEND_API_KEY?.trim()].includes(
+        reportUnsubscribeSecret,
+      )
+    ) {
+      throw new Error('REPORT_UNSUBSCRIBE_SECRET must be a dedicated secret');
+    }
+    if (
+      runtime === 'production' &&
+      reportEmailsEnabled &&
+      (publicUrl.protocol !== 'https:' || !trustedOrigins[0]?.startsWith('https://'))
+    ) {
+      throw new Error('Report links require HTTPS for BASE_URL and the web app origin');
+    }
+    if (
+      reportUnsubscribeSecret &&
       (!/^[!-~]{32,}$/.test(reportUnsubscribeSecret) ||
         /(replace[-_ ]?with|change[-_ ]?me|example|placeholder)/i.test(reportUnsubscribeSecret))
     ) {
