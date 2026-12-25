@@ -9,10 +9,12 @@ const limits = {maxTransactions: 10, maxExecutions: 10};
 
 function selectChain(rows: unknown[]) {
   const chain: Record<string, any> = {};
-  for (const method of ['from', 'innerJoin', 'innerJoin', 'where', 'groupBy']) {
+  for (const method of ['from', 'innerJoin', 'where', 'groupBy']) {
     chain[method] = vi.fn(() => chain);
   }
   chain.groupBy = vi.fn(async () => rows);
+  chain.then = (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) =>
+    Promise.resolve(rows).then(resolve, reject);
   return chain;
 }
 
@@ -23,6 +25,7 @@ describe('report dataset loader', () => {
     const result = await loadBatchSourceData([], limits);
     expect(result.transactions).toEqual([]);
     expect(result.failures.size).toBe(0);
+    expect(db.transaction).not.toHaveBeenCalled();
     expect(dbQuery.transactions.findMany).not.toHaveBeenCalled();
   });
 
@@ -60,9 +63,11 @@ describe('report dataset loader', () => {
       .mockReturnValueOnce(
         selectChain([
           {transactionId: 'tx-a', ownerId: 'user-a', count: '3'},
+          {transactionId: 'tx-a', ownerId: 'user-b', count: '5'},
           {transactionId: null, ownerId: 'user-a', count: '1'},
         ]) as never,
-      );
+      )
+      .mockReturnValueOnce(selectChain([{id: 'tx-a', ownerId: 'user-a'}]) as never);
     dbQuery.transactions.findMany.mockResolvedValueOnce([
       {
         id: 'tx-a',
@@ -71,10 +76,10 @@ describe('report dataset loader', () => {
         receiver: 'Shop',
         transferAmount: -10,
         information: null,
-        categoryId: 'cat-a',
-        category: {name: 'Food'},
-        paymentMethodId: 'pm-a',
-        paymentMethod: {name: 'Card'},
+        categoryId: '77777777-7777-4777-8777-777777777777',
+        category: {name: 'Stale', ownerId: 'user-b'},
+        paymentMethodId: '88888888-8888-4888-8888-888888888888',
+        paymentMethod: {name: 'Stale', ownerId: 'user-b'},
       },
       {
         id: 'tx-b',
@@ -133,16 +138,78 @@ describe('report dataset loader', () => {
     const result = await loadReportDatasets(users, limits);
     const a = result.datasets.get('user-a')!;
     expect(result.failures.size).toBe(0);
+    expect(db.transaction).toHaveBeenCalledWith(expect.any(Function), {
+      isolationLevel: 'repeatable read',
+      accessMode: 'read only',
+    });
+    expect(dbQuery.transactions.findMany.mock.calls[0][0].with).toBeUndefined();
+    expect(dbQuery.recurringPaymentExecutions.findMany.mock.calls[0][0].with).toBeUndefined();
     expect(a.transactions).toHaveLength(1);
     expect(a.transactions[0]).toMatchObject({id: 'tx-a', attachmentCount: 3, categoryName: 'Food'});
     expect(a.recurringPayments[0]).toMatchObject({status: 'booked', receiver: 'Rent', categoryName: 'Food'});
     expect(a.recurringPayments[1]).toMatchObject({status: 'legacy'});
-    expect(a.recurringPayments[0].identity).toBe('rp-a:hash-a');
+    expect(a.recurringPayments.every(execution => !('identity' in execution))).toBe(true);
     expect(a.budgets[0]).toMatchObject({id: 'budget-a', target: 100});
     const b = result.datasets.get('user-b')!;
     expect(b.transactions[0]).toMatchObject({id: 'tx-b', categoryName: 'Essen', paymentMethodName: 'Bargeld'});
     expect(b.language).toBe('de_DE');
     expect(b.recurringPayments).toEqual([]);
+  });
+
+  it('does not trust cross-owner transaction relations or mismatched snapshots', async () => {
+    const users = [{ownerId: 'user-a', language: 'en_US', currency: 'EUR', timeZone: 'Europe/Berlin', period}];
+    const validSnapshot = createPaymentSnapshot(
+      {
+        ownerId: 'user-a',
+        categoryId: '77777777-7777-4777-8777-777777777777',
+        paymentMethodId: '88888888-8888-4888-8888-888888888888',
+        receiver: 'Rent',
+        transferAmount: -500,
+        information: null,
+      },
+      '2026-11-02',
+    );
+    const mismatchedSnapshot = createPaymentSnapshot(
+      {
+        ownerId: 'user-a',
+        categoryId: '77777777-7777-4777-8777-777777777777',
+        paymentMethodId: '88888888-8888-4888-8888-888888888888',
+        receiver: 'Mismatched',
+        transferAmount: -10,
+        information: null,
+      },
+      '2026-11-04',
+    );
+    db.select
+      .mockReturnValueOnce(selectChain([{ownerId: 'user-a', count: '1'}]) as never)
+      .mockReturnValueOnce(selectChain([{ownerId: 'user-a', count: '2'}]) as never)
+      .mockReturnValueOnce(selectChain([]) as never)
+      .mockReturnValueOnce(selectChain([{id: 'tx-other-owner', ownerId: 'user-b'}]) as never);
+    dbQuery.transactions.findMany.mockResolvedValueOnce([]);
+    dbQuery.recurringPaymentExecutions.findMany.mockResolvedValueOnce([
+      {
+        ownerId: 'user-a',
+        transactionId: 'tx-other-owner',
+        scheduledFor: '2026-11-02',
+        executedAt: new Date('2026-11-02T08:00:00.000Z'),
+        content: validSnapshot,
+      },
+      {
+        ownerId: 'user-a',
+        transactionId: null,
+        scheduledFor: '2026-11-03',
+        executedAt: new Date('2026-11-03T08:00:00.000Z'),
+        content: mismatchedSnapshot,
+      },
+    ]);
+    dbQuery.budgets.findMany.mockResolvedValueOnce([]);
+    dbQuery.categories.findMany.mockResolvedValueOnce([]);
+    dbQuery.paymentMethods.findMany.mockResolvedValueOnce([]);
+
+    const result = await loadReportDatasets(users, limits);
+    const dataset = result.datasets.get('user-a')!;
+    expect(dataset.recurringPayments[0]).toMatchObject({status: 'transaction_deleted'});
+    expect(dataset.recurringPayments[1]).toMatchObject({status: 'legacy', receiver: null});
   });
 
   it('fails oversized owners during the count preflight without loading their rows', async () => {

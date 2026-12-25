@@ -153,7 +153,10 @@ const baseInput = (): IBuildDatasetInput => ({
     ['11111111-1111-4111-8111-111111111111', 'Food'],
     ['22222222-2222-4222-8222-222222222222', 'Salary'],
   ]),
-  paymentMethodNames: new Map([['44444444-4444-4444-8444-444444444444', 'Card']]),
+  paymentMethodNames: new Map([
+    ['44444444-4444-4444-8444-444444444444', 'Card'],
+    ['55555555-5555-4555-8555-555555555555', 'Bank'],
+  ]),
 });
 
 describe('report period utilities', () => {
@@ -290,14 +293,85 @@ describe('report dataset', () => {
     const dataset = buildReportDataset(input);
     expect(dataset.recurringPayments.map(execution => execution.status)).toEqual(['legacy', 'transaction_deleted']);
     expect(dataset.transactions[0].categoryName).toBe('22222222-2222-4222-8222-222222222222');
-    expect(dataset.transactions[0].paymentMethodName).toBe('Bank');
+    expect(dataset.transactions[0].paymentMethodName).toBe('55555555-5555-4555-8555-555555555555');
   });
 
-  it('orders identical-timestamp executions deterministically regardless of source order', () => {
-    const makeExecution = (receiver: string, recurringPaymentId: string): IReportRawExecution => ({
+  it('rejects cross-owner relations and mismatched snapshots', () => {
+    const input = baseInput();
+    input.transactions = [
+      {
+        ...input.transactions[0],
+        category: {name: 'Leaked category', ownerId: 'user-b'},
+        paymentMethod: {name: 'Leaked method', ownerId: 'user-b'},
+      },
+    ];
+    input.categoryNames = new Map([['11111111-1111-4111-8111-111111111111', 'Owned category']]);
+    input.paymentMethodNames = new Map();
+    input.executions = [
+      {
+        ownerId: 'user-a',
+        transactionId: null,
+        scheduledFor: '2026-11-04',
+        executedAt: '2026-11-04T08:00:00.000Z',
+        content: createPaymentSnapshot(
+          {
+            ownerId: 'user-b',
+            categoryId: '11111111-1111-4111-8111-111111111111',
+            paymentMethodId: '44444444-4444-4444-8444-444444444444',
+            receiver: 'Wrong owner',
+            transferAmount: -10,
+            information: null,
+          },
+          '2026-11-04',
+        ),
+      },
+      {
+        ownerId: 'user-a',
+        transactionId: null,
+        scheduledFor: '2026-11-05',
+        executedAt: '2026-11-05T08:00:00.000Z',
+        content: createPaymentSnapshot(
+          {
+            ownerId: 'user-a',
+            categoryId: '11111111-1111-4111-8111-111111111111',
+            paymentMethodId: '44444444-4444-4444-8444-444444444444',
+            receiver: 'Wrong date',
+            transferAmount: -10,
+            information: null,
+          },
+          '2026-11-06',
+        ),
+      },
+    ];
+    input.budgets = [
+      {
+        id: 'budget-cross-owner',
+        ownerId: 'user-a',
+        name: 'Cross owner category',
+        type: 'i',
+        budget: 10,
+        categories: [
+          {categoryId: '11111111-1111-4111-8111-111111111111'},
+          {categoryId: '33333333-3333-4333-8333-333333333333'},
+        ],
+      },
+    ];
+
+    const dataset = buildReportDataset(input);
+    expect(dataset.transactions[0]).toMatchObject({
+      categoryName: 'Owned category',
+      paymentMethodName: '44444444-4444-4444-8444-444444444444',
+    });
+    expect(dataset.recurringPayments.map(execution => execution.status)).toEqual(['legacy', 'legacy']);
+    expect(dataset.recurringPayments.every(execution => execution.receiver === null)).toBe(true);
+    expect(dataset.budgets[0].categoryIds).toEqual(['11111111-1111-4111-8111-111111111111']);
+  });
+
+  it('orders identical-timestamp executions by visible fields without exposing raw identity', () => {
+    const makeExecution = (receiver: string, recurringPaymentId: string, contentHash: string): IReportRawExecution => ({
       ownerId: 'user-a',
       recurringPaymentId,
-      contentHash: `hash-${receiver}`,
+      contentHash,
       transactionId: null,
       scheduledFor: '2026-11-10',
       executedAt: '2026-11-10T08:00:00.000Z',
@@ -314,13 +388,14 @@ describe('report dataset', () => {
       ),
     });
     const first = baseInput();
-    first.executions = [makeExecution('Alpha', 'rp-1'), makeExecution('Beta', 'rp-2')];
+    first.executions = [makeExecution('Alpha', 'rp-1', 'hash-1'), makeExecution('Beta', 'rp-2', 'hash-2')];
     const second = baseInput();
-    second.executions = [makeExecution('Beta', 'rp-2'), makeExecution('Alpha', 'rp-1')];
+    second.executions = [makeExecution('Beta', 'rp-9', 'hash-9'), makeExecution('Alpha', 'rp-8', 'hash-8')];
     const firstDataset = buildReportDataset(first);
     const secondDataset = buildReportDataset(second);
     expect(firstDataset.recurringPayments.map(execution => execution.receiver)).toEqual(['Alpha', 'Beta']);
     expect(secondDataset.recurringPayments.map(execution => execution.receiver)).toEqual(['Alpha', 'Beta']);
+    expect(firstDataset.recurringPayments.every(execution => !('identity' in execution))).toBe(true);
     expect(computeContentHash(firstDataset)).toBe(computeContentHash(secondDataset));
   });
 

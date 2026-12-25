@@ -30,6 +30,27 @@ function toIso(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
 }
 
+function ownedRelationName(
+  relation: {name: string; ownerId?: string} | null | undefined,
+  ownerId: string,
+): string | undefined {
+  return relation?.ownerId === ownerId ? relation.name : undefined;
+}
+
+function compareNullableString(left: string | null, right: string | null): number {
+  if (left === right) return 0;
+  if (left === null) return -1;
+  if (right === null) return 1;
+  return left.localeCompare(right);
+}
+
+function compareNullableNumber(left: number | null, right: number | null): number {
+  if (left === right) return 0;
+  if (left === null) return -1;
+  if (right === null) return 1;
+  return left < right ? -1 : 1;
+}
+
 export interface IReportRawTransaction {
   id: string;
   ownerId: string;
@@ -38,9 +59,9 @@ export interface IReportRawTransaction {
   transferAmount: number;
   information: string | null;
   categoryId: string;
-  category?: {name: string} | null;
+  category?: {name: string; ownerId?: string} | null;
   paymentMethodId: string;
-  paymentMethod?: {name: string} | null;
+  paymentMethod?: {name: string; ownerId?: string} | null;
   attachmentCount?: number;
 }
 
@@ -93,13 +114,13 @@ export function buildReportDataset(input: IBuildDatasetInput): IReportDataset {
       amount: round2(transaction.transferAmount),
       categoryId: transaction.categoryId,
       categoryName:
-        transaction.category?.name ??
         input.categoryNames?.get(transaction.categoryId) ??
+        ownedRelationName(transaction.category, transaction.ownerId) ??
         transaction.categoryId,
       paymentMethodId: transaction.paymentMethodId,
       paymentMethodName:
-        transaction.paymentMethod?.name ??
         input.paymentMethodNames?.get(transaction.paymentMethodId) ??
+        ownedRelationName(transaction.paymentMethod, transaction.ownerId) ??
         transaction.paymentMethodId,
       information: transaction.information,
       attachmentCount: transaction.attachmentCount ?? 0,
@@ -122,15 +143,21 @@ export function buildReportDataset(input: IBuildDatasetInput): IReportDataset {
       let snapshot: ReturnType<typeof parsePaymentSnapshot> | null = null;
       if (execution.content) {
         try {
-          snapshot = parsePaymentSnapshot(execution.content);
+          const parsed = parsePaymentSnapshot(execution.content);
+          if (parsed.ownerId === execution.ownerId && parsed.scheduledFor === execution.scheduledFor) {
+            snapshot = parsed;
+          }
         } catch {
           snapshot = null;
         }
       }
       const status: IReportRecurringPayment['status'] =
-        snapshot === null ? 'legacy' : execution.transactionId && execution.transactionExists !== false ? 'booked' : 'transaction_deleted';
+        snapshot === null
+          ? 'legacy'
+          : execution.transactionId && execution.transactionExists !== false
+            ? 'booked'
+            : 'transaction_deleted';
       return {
-        identity: `${execution.recurringPaymentId ?? ''}:${execution.contentHash ?? execution.content ?? ''}`,
         transactionId: execution.transactionId,
         scheduledFor: execution.scheduledFor,
         executedAt: toIso(execution.executedAt),
@@ -150,13 +177,14 @@ export function buildReportDataset(input: IBuildDatasetInput): IReportDataset {
       (left, right) =>
         left.scheduledFor.localeCompare(right.scheduledFor) ||
         left.executedAt.localeCompare(right.executedAt) ||
-        (left.transactionId ?? '').localeCompare(right.transactionId ?? '') ||
-        (left.identity ?? '').localeCompare(right.identity ?? '') ||
-        (left.receiver ?? '').localeCompare(right.receiver ?? '') ||
-        String(left.amount ?? '').localeCompare(String(right.amount ?? '')) ||
-        (left.information ?? '').localeCompare(right.information ?? '') ||
-        (left.categoryId ?? '').localeCompare(right.categoryId ?? '') ||
-        (left.paymentMethodId ?? '').localeCompare(right.paymentMethodId ?? '') ||
+        compareNullableString(left.transactionId, right.transactionId) ||
+        compareNullableString(left.receiver, right.receiver) ||
+        compareNullableNumber(left.amount, right.amount) ||
+        compareNullableString(left.information, right.information) ||
+        compareNullableString(left.categoryId, right.categoryId) ||
+        compareNullableString(left.categoryName, right.categoryName) ||
+        compareNullableString(left.paymentMethodId, right.paymentMethodId) ||
+        compareNullableString(left.paymentMethodName, right.paymentMethodName) ||
         left.status.localeCompare(right.status),
     );
 
@@ -174,7 +202,13 @@ export function buildReportDataset(input: IBuildDatasetInput): IReportDataset {
   const budgets: IReportBudget[] = input.budgets
     .filter(budget => budget.ownerId === input.ownerId)
     .map(budget => {
-      const categoryIds = [...new Set(budget.categories.map(category => category.categoryId))].sort();
+      const categoryIds = [
+        ...new Set(
+          budget.categories
+            .map(category => category.categoryId)
+            .filter(categoryId => !input.categoryNames || input.categoryNames.has(categoryId)),
+        ),
+      ].sort();
       const target = round2(budget.budget);
       let actual = 0;
       if (categoryIds.length > 0) {
@@ -317,6 +351,30 @@ function groupByOwner<T extends {ownerId: string}>(items: readonly T[]): Map<str
   return grouped;
 }
 
+function transactionsInOwnerPeriods(users: readonly IReportUserContext[]) {
+  return or(
+    ...users.map(user =>
+      and(
+        eq(transactions.ownerId, user.ownerId),
+        gte(transactions.processedAt, user.period.from),
+        lte(transactions.processedAt, user.period.to),
+      ),
+    ),
+  );
+}
+
+function executionsInOwnerPeriods(users: readonly IReportUserContext[]) {
+  return or(
+    ...users.map(user =>
+      and(
+        eq(recurringPaymentExecutions.ownerId, user.ownerId),
+        gte(recurringPaymentExecutions.scheduledFor, user.period.startDate),
+        lte(recurringPaymentExecutions.scheduledFor, user.period.endDate),
+      ),
+    ),
+  );
+}
+
 /** Loads bounded source data for a batch of users with a count preflight per owner. */
 export async function loadBatchSourceData(
   users: readonly IReportUserContext[],
@@ -332,145 +390,134 @@ export async function loadBatchSourceData(
   };
   if (users.length === 0) return result;
 
-  const transactionScope = or(
-    ...users.map(user =>
-      and(
-        eq(transactions.ownerId, user.ownerId),
-        gte(transactions.processedAt, user.period.from),
-        lte(transactions.processedAt, user.period.to),
-      ),
-    ),
-  );
-  const executionScope = or(
-    ...users.map(user =>
-      and(
-        eq(recurringPaymentExecutions.ownerId, user.ownerId),
-        gte(recurringPaymentExecutions.scheduledFor, user.period.startDate),
-        lte(recurringPaymentExecutions.scheduledFor, user.period.endDate),
-      ),
-    ),
-  );
-  const [transactionCountRows, executionCountRows] = await Promise.all([
-    db
-      .select({
-        ownerId: transactions.ownerId,
-        count: sql<number>`count(*)`.as('count'),
-      })
-      .from(transactions)
-      .where(transactionScope)
-      .groupBy(transactions.ownerId),
-    db
-      .select({
-        ownerId: recurringPaymentExecutions.ownerId,
-        count: sql<number>`count(*)`.as('count'),
-      })
-      .from(recurringPaymentExecutions)
-      .where(executionScope)
-      .groupBy(recurringPaymentExecutions.ownerId),
-  ]);
+  return db.transaction(
+    async tx => {
+      const transactionCountRows = await tx
+          .select({
+            ownerId: transactions.ownerId,
+            count: sql<number>`count(*)`.as('count'),
+          })
+          .from(transactions)
+          .where(transactionsInOwnerPeriods(users))
+          .groupBy(transactions.ownerId);
+      const executionCountRows = await tx
+          .select({
+            ownerId: recurringPaymentExecutions.ownerId,
+            count: sql<number>`count(*)`.as('count'),
+          })
+          .from(recurringPaymentExecutions)
+          .where(executionsInOwnerPeriods(users))
+          .groupBy(recurringPaymentExecutions.ownerId);
 
-  for (const row of transactionCountRows) {
-    if (Number(row.count) > limits.maxTransactions) result.failures.set(row.ownerId, 'TRANSACTION_LIMIT_EXCEEDED');
-  }
-  for (const row of executionCountRows) {
-    if (!result.failures.has(row.ownerId) && Number(row.count) > limits.maxExecutions) {
-      result.failures.set(row.ownerId, 'EXECUTION_LIMIT_EXCEEDED');
-    }
-  }
+      for (const row of transactionCountRows) {
+        if (Number(row.count) > limits.maxTransactions) {
+          result.failures.set(row.ownerId, 'TRANSACTION_LIMIT_EXCEEDED');
+        }
+      }
+      for (const row of executionCountRows) {
+        if (!result.failures.has(row.ownerId) && Number(row.count) > limits.maxExecutions) {
+          result.failures.set(row.ownerId, 'EXECUTION_LIMIT_EXCEEDED');
+        }
+      }
 
-  const activeUsers = users.filter(user => !result.failures.has(user.ownerId));
-  if (activeUsers.length === 0) return result;
+      const activeUsers = users.filter(user => !result.failures.has(user.ownerId));
+      if (activeUsers.length === 0) return result;
 
-  const ownerIds = [...new Set(activeUsers.map(user => user.ownerId))];
-  const minFrom = new Date(Math.min(...activeUsers.map(user => user.period.from.getTime())));
-  const maxTo = new Date(Math.max(...activeUsers.map(user => user.period.to.getTime())));
-  const minStart = activeUsers.map(user => user.period.startDate).sort()[0];
-  const maxEnd = activeUsers.map(user => user.period.endDate).sort().at(-1) as string;
+      const ownerIds = [...new Set(activeUsers.map(user => user.ownerId))];
+      const activeOwnerIds = new Set(ownerIds);
+      const transactionScope = transactionsInOwnerPeriods(activeUsers);
+      const executionScope = executionsInOwnerPeriods(activeUsers);
 
-  const [transactionRows, executionRows, budgetRows, categoryRows, paymentMethodRows, attachmentCounts] =
-    await Promise.all([
-      db.query.transactions.findMany({
-        where: and(
-          inArray(transactions.ownerId, ownerIds),
-          gte(transactions.processedAt, minFrom),
-          lte(transactions.processedAt, maxTo),
-        ),
-        with: {category: true, paymentMethod: true},
-      }),
-      db.query.recurringPaymentExecutions.findMany({
-        where: and(
-          inArray(recurringPaymentExecutions.ownerId, ownerIds),
-          gte(recurringPaymentExecutions.scheduledFor, minStart),
-          lte(recurringPaymentExecutions.scheduledFor, maxEnd),
-        ),
-        with: {transaction: {columns: {id: true}}},
-      }),
-      db.query.budgets.findMany({
-        where: inArray(budgets.ownerId, ownerIds),
-        with: {categories: true},
-      }),
-      db.query.categories.findMany({where: inArray(categories.ownerId, ownerIds)}),
-      db.query.paymentMethods.findMany({where: inArray(paymentMethods.ownerId, ownerIds)}),
-      db
-        .select({
-          transactionId: transactionAttachments.transactionId,
-          ownerId: attachments.ownerId,
-          count: sql<number>`count(*)`.as('count'),
-        })
+      // A repeatable-read transaction uses a single PostgreSQL connection.
+      const transactionRows = await tx.query.transactions.findMany({where:transactionScope});
+      const executionRows = await tx.query.recurringPaymentExecutions.findMany({where:executionScope});
+      const budgetRows = await tx.query.budgets.findMany({where:inArray(budgets.ownerId,ownerIds),with:{categories:true},columns:{id:true,ownerId:true,type:true,name:true,budget:true}});
+      const columns = {id:true,ownerId:true,name:true} as const;
+      const categoryRows = await tx.query.categories.findMany({where:inArray(categories.ownerId,ownerIds),columns});
+      const paymentMethodRows = await tx.query.paymentMethods.findMany({where:inArray(paymentMethods.ownerId,ownerIds),columns});
+      const attachmentCounts = await tx.select({transactionId:transactionAttachments.transactionId,ownerId:transactions.ownerId,count:sql<number>`count(*)`.as('count')})
         .from(transactionAttachments)
-        .innerJoin(attachments, eq(transactionAttachments.attachmentId, attachments.id))
-        .innerJoin(transactions, eq(transactionAttachments.transactionId, transactions.id))
-        .where(
-          and(
-            inArray(transactions.ownerId, ownerIds),
-            inArray(attachments.ownerId, ownerIds),
-            gte(transactions.processedAt, minFrom),
-            lte(transactions.processedAt, maxTo),
-          ),
-        )
-        .groupBy(transactionAttachments.transactionId, attachments.ownerId),
-    ]);
+        .innerJoin(attachments,eq(transactionAttachments.attachmentId,attachments.id))
+        .innerJoin(transactions,eq(transactionAttachments.transactionId,transactions.id))
+        .where(and(transactionScope,eq(attachments.ownerId,transactions.ownerId)))
+        .groupBy(transactionAttachments.transactionId,transactions.ownerId);
 
-  const attachmentCountByTransaction = new Map<string, number>();
-  for (const row of attachmentCounts) {
-    if (row.transactionId) {
-      attachmentCountByTransaction.set(`${row.ownerId}:${row.transactionId}`, Number(row.count));
-    }
-  }
+      const executionTransactionIdsByOwner = new Map<string, Set<string>>();
+      for (const row of executionRows) {
+        if (!row.transactionId || !activeOwnerIds.has(row.ownerId)) continue;
+        const ids = executionTransactionIdsByOwner.get(row.ownerId) ?? new Set<string>();
+        ids.add(row.transactionId);
+        executionTransactionIdsByOwner.set(row.ownerId, ids);
+      }
+      const existingTransactionKeys = new Set<string>();
+      const transactionLookupConditions = ownerIds.flatMap(ownerId => {
+        const ids = [...(executionTransactionIdsByOwner.get(ownerId) ?? [])];
+        return ids.length > 0
+          ? [and(eq(transactions.ownerId, ownerId), sql`${transactions.id} = any(${sql.param(ids)}::uuid[])`)]
+          : [];
+      });
+      if (transactionLookupConditions.length > 0) {
+        const existingTransactions = await tx
+          .select({id: transactions.id, ownerId: transactions.ownerId})
+          .from(transactions)
+          .where(or(...transactionLookupConditions));
+        for (const row of existingTransactions) {
+          existingTransactionKeys.add(`${row.ownerId}:${row.id}`);
+        }
+      }
 
-  result.transactions = transactionRows.map(row => ({
-    ...row,
-    attachmentCount: attachmentCountByTransaction.get(`${row.ownerId}:${row.id}`) ?? 0,
-  }));
-  result.executions = executionRows.map(row => ({
-    ownerId: row.ownerId,
-    recurringPaymentId: row.recurringPaymentId,
-    contentHash: row.contentHash,
-    transactionId: row.transactionId,
-    scheduledFor: row.scheduledFor,
-    executedAt: row.executedAt,
-    content: row.content,
-    transactionExists: row.transactionId !== null && row.transaction !== null,
-  }));
-  result.budgets = budgetRows.map(row => ({
-    id: row.id,
-    ownerId: row.ownerId,
-    name: row.name,
-    type: row.type,
-    budget: row.budget,
-    categories: row.categories.map(category => ({categoryId: category.categoryId})),
-  }));
-  for (const category of categoryRows) {
-    const names = result.categoryNamesByOwner.get(category.ownerId) ?? new Map<string, string>();
-    names.set(category.id, category.name);
-    result.categoryNamesByOwner.set(category.ownerId, names);
-  }
-  for (const paymentMethod of paymentMethodRows) {
-    const names = result.paymentMethodNamesByOwner.get(paymentMethod.ownerId) ?? new Map<string, string>();
-    names.set(paymentMethod.id, paymentMethod.name);
-    result.paymentMethodNamesByOwner.set(paymentMethod.ownerId, names);
-  }
-  return result;
+      const attachmentCountByTransaction = new Map<string, number>();
+      for (const row of attachmentCounts) {
+        if (row.transactionId) {
+          attachmentCountByTransaction.set(`${row.ownerId}:${row.transactionId}`, Number(row.count));
+        }
+      }
+
+      result.transactions = transactionRows.map(row => ({
+        ...row,
+        attachmentCount: attachmentCountByTransaction.get(`${row.ownerId}:${row.id}`) ?? 0,
+      }));
+      result.executions = executionRows.map(row => ({
+        ownerId: row.ownerId,
+        transactionId: row.transactionId && existingTransactionKeys.has(`${row.ownerId}:${row.transactionId}`) ? row.transactionId : null,
+        scheduledFor: row.scheduledFor,
+        executedAt: row.executedAt,
+        content: row.content,
+        transactionExists:
+          row.transactionId !== null && existingTransactionKeys.has(`${row.ownerId}:${row.transactionId}`),
+      }));
+
+      const categoryIdsByOwner = new Map<string, Set<string>>();
+      for (const category of categoryRows) {
+        const ids = categoryIdsByOwner.get(category.ownerId) ?? new Set<string>();
+        ids.add(category.id);
+        categoryIdsByOwner.set(category.ownerId, ids);
+        const names = result.categoryNamesByOwner.get(category.ownerId) ?? new Map<string, string>();
+        names.set(category.id, category.name);
+        result.categoryNamesByOwner.set(category.ownerId, names);
+      }
+      for (const paymentMethod of paymentMethodRows) {
+        const names = result.paymentMethodNamesByOwner.get(paymentMethod.ownerId) ?? new Map<string, string>();
+        names.set(paymentMethod.id, paymentMethod.name);
+        result.paymentMethodNamesByOwner.set(paymentMethod.ownerId, names);
+      }
+      result.budgets = budgetRows.map(row => {
+        const ownedCategoryIds = categoryIdsByOwner.get(row.ownerId);
+        return {
+          id: row.id,
+          ownerId: row.ownerId,
+          name: row.name,
+          type: row.type,
+          budget: row.budget,
+          categories: row.categories
+            .filter(category => ownedCategoryIds?.has(category.categoryId) ?? false)
+            .map(category => ({categoryId: category.categoryId})),
+        };
+      });
+      return result;
+    },
+    {isolationLevel: 'repeatable read', accessMode: 'read only'},
+  );
 }
 
 /** Loads and builds deterministic datasets for a batch of users, grouping source rows once per owner. */

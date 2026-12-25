@@ -27,8 +27,6 @@ export interface IReportTransaction {
 }
 
 export interface IReportRecurringPayment {
-  /** Stable hidden identity for deterministic ordering and hashing; not written to the workbook. */
-  identity?: string;
   transactionId: string | null;
   scheduledFor: string;
   executedAt: string;
