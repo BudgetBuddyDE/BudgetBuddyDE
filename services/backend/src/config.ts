@@ -108,6 +108,11 @@ export class AppConfig extends BackendConfig {
     leaseTimeoutMinutes: number;
     workerPoolSize: number;
     workerQueueSize: number;
+    unsubscribeRateLimit: {
+      enabled: boolean;
+      keyPrefix: string;
+      options: Partial<RateLimitOptions>;
+    };
   };
   public readonly jobs: {
     recurringPayments: {
@@ -302,6 +307,18 @@ export class AppConfig extends BackendConfig {
       leaseTimeoutMinutes: getPositiveInteger(environment, 'REPORT_LEASE_TIMEOUT_MINUTES', 15),
       workerPoolSize: getPositiveInteger(environment, 'REPORT_WORKER_POOL_SIZE', 2),
       workerQueueSize: getPositiveInteger(environment, 'REPORT_WORKER_QUEUE_SIZE', 8),
+      unsubscribeRateLimit: {
+        enabled: runtime === 'production',
+        keyPrefix: `rate-limit:${service}:report-unsubscribe:`,
+        options: {
+          windowMs: 15 * 60 * 1000,
+          limit: 30,
+          standardHeaders: 'draft-7',
+          legacyHeaders: false,
+          passOnStoreError: false,
+          statusCode: HTTPStatusCode.TOO_MANY_REQUESTS,
+        },
+      },
     };
     return new AppConfig({
       service,

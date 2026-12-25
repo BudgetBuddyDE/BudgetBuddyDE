@@ -8,7 +8,7 @@ import {
   transactionAttachments,
   transactions,
 } from '@budgetbuddyde/db/backend';
-import {and, eq, gte, inArray, lte, sql} from 'drizzle-orm';
+import {and, eq, gte, inArray, lte, or, sql} from 'drizzle-orm';
 import {db} from '../../db';
 import {mapWithConcurrency} from '../concurrency';
 import {parsePaymentSnapshot} from '../../utils/recurringPaymentSnapshot';
@@ -20,6 +20,7 @@ import type {
   IReportPeriod,
   IReportRecurringPayment,
   IReportTransaction,
+  TReportErrorCode,
 } from './types';
 import {ReportError} from './types';
 
@@ -45,6 +46,8 @@ export interface IReportRawTransaction {
 
 export interface IReportRawExecution {
   ownerId: string;
+  recurringPaymentId?: string;
+  contentHash?: string;
   transactionId: string | null;
   scheduledFor: string;
   executedAt: Date | string;
@@ -127,6 +130,7 @@ export function buildReportDataset(input: IBuildDatasetInput): IReportDataset {
       const status: IReportRecurringPayment['status'] =
         snapshot === null ? 'legacy' : execution.transactionId && execution.transactionExists !== false ? 'booked' : 'transaction_deleted';
       return {
+        identity: `${execution.recurringPaymentId ?? ''}:${execution.contentHash ?? execution.content ?? ''}`,
         transactionId: execution.transactionId,
         scheduledFor: execution.scheduledFor,
         executedAt: toIso(execution.executedAt),
@@ -146,7 +150,14 @@ export function buildReportDataset(input: IBuildDatasetInput): IReportDataset {
       (left, right) =>
         left.scheduledFor.localeCompare(right.scheduledFor) ||
         left.executedAt.localeCompare(right.executedAt) ||
-        (left.transactionId ?? '').localeCompare(right.transactionId ?? ''),
+        (left.transactionId ?? '').localeCompare(right.transactionId ?? '') ||
+        (left.identity ?? '').localeCompare(right.identity ?? '') ||
+        (left.receiver ?? '').localeCompare(right.receiver ?? '') ||
+        String(left.amount ?? '').localeCompare(String(right.amount ?? '')) ||
+        (left.information ?? '').localeCompare(right.information ?? '') ||
+        (left.categoryId ?? '').localeCompare(right.categoryId ?? '') ||
+        (left.paymentMethodId ?? '').localeCompare(right.paymentMethodId ?? '') ||
+        left.status.localeCompare(right.status),
     );
 
   const netExpensesByCategory = new Map<string, number>();
@@ -288,24 +299,93 @@ export interface IBatchSourceData {
   budgets: IReportRawBudget[];
   categoryNamesByOwner: Map<string, Map<string, string>>;
   paymentMethodNamesByOwner: Map<string, Map<string, string>>;
+  failures: Map<string, TReportErrorCode>;
 }
 
-/** Loads all source data for a batch of users in set-based, owner-filtered queries. */
-export async function loadBatchSourceData(users: readonly IReportUserContext[]): Promise<IBatchSourceData> {
+export interface IReportDatasetBatch {
+  datasets: Map<string, IReportDataset>;
+  failures: Map<string, TReportErrorCode>;
+}
+
+function groupByOwner<T extends {ownerId: string}>(items: readonly T[]): Map<string, T[]> {
+  const grouped = new Map<string, T[]>();
+  for (const item of items) {
+    const list = grouped.get(item.ownerId) ?? [];
+    list.push(item);
+    grouped.set(item.ownerId, list);
+  }
+  return grouped;
+}
+
+/** Loads bounded source data for a batch of users with a count preflight per owner. */
+export async function loadBatchSourceData(
+  users: readonly IReportUserContext[],
+  limits: Pick<IReportLimits, 'maxTransactions' | 'maxExecutions'>,
+): Promise<IBatchSourceData> {
   const result: IBatchSourceData = {
     transactions: [],
     executions: [],
     budgets: [],
     categoryNamesByOwner: new Map(),
     paymentMethodNamesByOwner: new Map(),
+    failures: new Map(),
   };
   if (users.length === 0) return result;
 
-  const ownerIds = [...new Set(users.map(user => user.ownerId))];
-  const minFrom = new Date(Math.min(...users.map(user => user.period.from.getTime())));
-  const maxTo = new Date(Math.max(...users.map(user => user.period.to.getTime())));
-  const minStart = users.map(user => user.period.startDate).sort()[0];
-  const maxEnd = users.map(user => user.period.endDate).sort().at(-1) as string;
+  const transactionScope = or(
+    ...users.map(user =>
+      and(
+        eq(transactions.ownerId, user.ownerId),
+        gte(transactions.processedAt, user.period.from),
+        lte(transactions.processedAt, user.period.to),
+      ),
+    ),
+  );
+  const executionScope = or(
+    ...users.map(user =>
+      and(
+        eq(recurringPaymentExecutions.ownerId, user.ownerId),
+        gte(recurringPaymentExecutions.scheduledFor, user.period.startDate),
+        lte(recurringPaymentExecutions.scheduledFor, user.period.endDate),
+      ),
+    ),
+  );
+  const [transactionCountRows, executionCountRows] = await Promise.all([
+    db
+      .select({
+        ownerId: transactions.ownerId,
+        count: sql<number>`count(*)`.as('count'),
+      })
+      .from(transactions)
+      .where(transactionScope)
+      .groupBy(transactions.ownerId),
+    db
+      .select({
+        ownerId: recurringPaymentExecutions.ownerId,
+        count: sql<number>`count(*)`.as('count'),
+      })
+      .from(recurringPaymentExecutions)
+      .where(executionScope)
+      .groupBy(recurringPaymentExecutions.ownerId),
+  ]);
+
+  for (const row of transactionCountRows) {
+    if (Number(row.count) > limits.maxTransactions) result.failures.set(row.ownerId, 'TRANSACTION_LIMIT_EXCEEDED');
+  }
+  for (const row of executionCountRows) {
+    if (!result.failures.has(row.ownerId) && Number(row.count) > limits.maxExecutions) {
+      result.failures.set(row.ownerId, 'EXECUTION_LIMIT_EXCEEDED');
+    }
+  }
+
+  const activeUsers = users.filter(user => !result.failures.has(user.ownerId));
+  if (activeUsers.length === 0) return result;
+
+  const ownerIds = [...new Set(activeUsers.map(user => user.ownerId))];
+  const minFrom = new Date(Math.min(...activeUsers.map(user => user.period.from.getTime())));
+  const maxTo = new Date(Math.max(...activeUsers.map(user => user.period.to.getTime())));
+  const minStart = activeUsers.map(user => user.period.startDate).sort()[0];
+  const maxEnd = activeUsers.map(user => user.period.endDate).sort().at(-1) as string;
 
   const [transactionRows, executionRows, budgetRows, categoryRows, paymentMethodRows, attachmentCounts] =
     await Promise.all([
@@ -364,6 +444,8 @@ export async function loadBatchSourceData(users: readonly IReportUserContext[]):
   }));
   result.executions = executionRows.map(row => ({
     ownerId: row.ownerId,
+    recurringPaymentId: row.recurringPaymentId,
+    contentHash: row.contentHash,
     transactionId: row.transactionId,
     scheduledFor: row.scheduledFor,
     executedAt: row.executedAt,
@@ -391,13 +473,18 @@ export async function loadBatchSourceData(users: readonly IReportUserContext[]):
   return result;
 }
 
-/** Loads and builds deterministic datasets for a batch of users. */
+/** Loads and builds deterministic datasets for a batch of users, grouping source rows once per owner. */
 export async function loadReportDatasets(
   users: readonly IReportUserContext[],
+  limits: Pick<IReportLimits, 'maxTransactions' | 'maxExecutions'>,
   concurrency = 4,
-): Promise<Map<string, IReportDataset>> {
-  const source = await loadBatchSourceData(users);
-  const prepared = await mapWithConcurrency(users, concurrency, async user => ({
+): Promise<IReportDatasetBatch> {
+  const source = await loadBatchSourceData(users, limits);
+  const activeUsers = users.filter(user => !source.failures.has(user.ownerId));
+  const transactionsByOwner = groupByOwner(source.transactions);
+  const executionsByOwner = groupByOwner(source.executions);
+  const budgetsByOwner = groupByOwner(source.budgets);
+  const prepared = await mapWithConcurrency(activeUsers, concurrency, async user => ({
     ownerId: user.ownerId,
     dataset: buildReportDataset({
       ownerId: user.ownerId,
@@ -405,12 +492,15 @@ export async function loadReportDatasets(
       language: user.language,
       currency: user.currency,
       timeZone: user.timeZone,
-      transactions: source.transactions,
-      executions: source.executions,
-      budgets: source.budgets,
+      transactions: transactionsByOwner.get(user.ownerId) ?? [],
+      executions: executionsByOwner.get(user.ownerId) ?? [],
+      budgets: budgetsByOwner.get(user.ownerId) ?? [],
       categoryNames: source.categoryNamesByOwner.get(user.ownerId),
       paymentMethodNames: source.paymentMethodNamesByOwner.get(user.ownerId),
     }),
   }));
-  return new Map(prepared.map(entry => [entry.ownerId, entry.dataset]));
+  return {
+    datasets: new Map(prepared.map(entry => [entry.ownerId, entry.dataset])),
+    failures: source.failures,
+  };
 }

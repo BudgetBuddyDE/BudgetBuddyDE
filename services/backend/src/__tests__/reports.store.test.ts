@@ -1,3 +1,4 @@
+import {PgDialect} from 'drizzle-orm/pg-core';
 import {beforeEach, describe, expect, it, vi} from 'vite-plus/test';
 import {invalidateUserCaches} from './mocks/cache';
 import {db} from './mocks/db';
@@ -77,19 +78,26 @@ describe('report delivery store', () => {
 
     const update = updateChain([{id: 'd1', status: 'pending', attemptCount: 2}]);
     db.update.mockReturnValueOnce(update.chain as never);
-    expect(await store.claimDelivery('key', new Date(), new Date())).toMatchObject({attemptCount: 2});
-    expect(update.calls.set).toMatchObject({status: 'pending'});
+    expect(await store.claimDelivery('key', 'fresh-hash', new Date(), new Date())).toMatchObject({attemptCount: 2});
+    expect(update.calls.set).toMatchObject({status: 'pending', contentHash: 'fresh-hash'});
   });
 
   it('marks delivery and preference status transitions', async () => {
-    const sentUpdate = updateChain();
+    const sentUpdate = updateChain([{id: 'd1'}]);
     db.update.mockReturnValueOnce(sentUpdate.chain as never);
-    await store.markDeliverySent('d1', 'message', new Date('2026-12-25T00:00:00.000Z'));
+    await expect(store.markDeliverySent('d1', 1, 'message', new Date('2026-12-25T00:00:00.000Z'))).resolves.toBe(true);
     expect(sentUpdate.calls.set).toMatchObject({status: 'sent', resendMessageId: 'message'});
+    const sentWhere = new PgDialect().sqlToQuery(sentUpdate.calls.where as never);
+    expect(sentWhere.sql).toContain('attempt_count');
+    expect(sentWhere.sql).toContain('status');
 
-    const failedUpdate = updateChain();
+    const staleSent = updateChain([]);
+    db.update.mockReturnValueOnce(staleSent.chain as never);
+    await expect(store.markDeliverySent('d1', 1, 'message', new Date())).resolves.toBe(false);
+
+    const failedUpdate = updateChain([{id: 'd1'}]);
     db.update.mockReturnValueOnce(failedUpdate.chain as never);
-    await store.markDeliveryFailed('d1', 'RATE_LIMITED', new Date());
+    await expect(store.markDeliveryFailed('d1', 1, 'RATE_LIMITED', new Date())).resolves.toBe(true);
     expect(failedUpdate.calls.set).toMatchObject({status: 'failed', errorCode: 'RATE_LIMITED'});
 
     const sentPref = updateChain();
@@ -110,6 +118,7 @@ describe('report delivery store', () => {
     db.update.mockReturnValueOnce(clearForce.chain as never);
     await store.clearForceRedelivery('user-a', new Date(), new Date());
     expect(clearForce.calls.set).toMatchObject({reportForceRedeliveryAt: null});
+    expect(new PgDialect().sqlToQuery(clearForce.calls.where as never).sql).toContain('date_trunc');
     expect(invalidateUserCaches).toHaveBeenCalledTimes(3);
   });
 

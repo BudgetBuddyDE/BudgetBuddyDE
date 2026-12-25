@@ -53,13 +53,13 @@ describe('report email content', () => {
   it('builds localized English content without financial values', () => {
     const content = buildReportEmailContent(
       dataset,
-      'https://app.example/settings/profile',
+      'https://app.example/settings/reports',
       'https://api.example/api/report/unsubscribe?token=a&b=1',
     );
     expect(content.subject).toBe('Your BudgetBuddy report for November 2026');
     expect(content.filename).toBe('budgetbuddy-report-2026-11-01_2026-11-30.xlsx');
     expect(content.text).toContain('11/01/2026 - 11/30/2026');
-    expect(content.text).toContain('https://app.example/settings/profile');
+    expect(content.text).toContain('https://app.example/settings/reports');
     expect(content.html).toContain('&amp;b=1');
     expect(`${content.subject} ${content.html} ${content.text}`).not.toMatch(/€|EUR|12[.,]50|1000/);
   });
@@ -67,7 +67,7 @@ describe('report email content', () => {
   it('builds localized German content', () => {
     const content = buildReportEmailContent(
       {...dataset, language: 'de_DE'},
-      'https://app.example/settings/profile',
+      'https://app.example/settings/reports',
       'https://api.example/unsubscribe',
     );
     expect(content.subject).toBe('Dein BudgetBuddy-Bericht für November 2026');

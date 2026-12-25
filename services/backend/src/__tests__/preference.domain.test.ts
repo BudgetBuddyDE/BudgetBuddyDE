@@ -90,7 +90,10 @@ describe('preference domain', () => {
 
   it('reads only the authenticated user preference', async () => {
     mocks.rows.unshift({...current, ownerId: 'other-user', language: 'de_DE'});
-    expect(await preference.get('user-a')).toMatchObject({status: 200, data: {ownerId: 'user-a'}});
+    const result = await preference.get('user-a');
+    expect(result).toMatchObject({status: 200, data: {ownerId: 'user-a'}});
+    expect(result.data).not.toHaveProperty('reportForceRedeliveryAt');
+    expect(result.data).not.toHaveProperty('reportConsentVersion');
     expect(mocks.warn).not.toHaveBeenCalled();
     expect(mocks.inserted).toHaveLength(0);
   });

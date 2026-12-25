@@ -288,7 +288,7 @@ export async function buildWorkbookBuffer(
   dataset: IReportDataset,
   generatedAt: string,
   limits: IReportLimits,
-  settingsUrl = 'https://app.budget-buddy.de/settings/profile',
+  settingsUrl = 'https://app.budget-buddy.de/settings/reports',
 ): Promise<Buffer> {
   if (dataset.transactions.length > limits.maxTransactions) {
     throw new ReportError('TRANSACTION_LIMIT_EXCEEDED');

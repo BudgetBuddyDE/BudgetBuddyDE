@@ -150,6 +150,32 @@ export function createApp(): Express {
     logger.info('Rate limiting is enabled.');
   } else logger.warn('Rate limiting is disabled. Make sure to enable it in production to prevent abuse.');
 
+  const reportUnsubscribeLimit = config.reports?.unsubscribeRateLimit;
+  if (reportUnsubscribeLimit?.enabled) {
+    app.use(
+      '/api/report/unsubscribe',
+      rateLimit({
+        ...reportUnsubscribeLimit.options,
+        keyGenerator: req => ipKeyGenerator(req.ip ?? 'unknown'),
+        ...(config.redis.url
+          ? {
+              store: new RedisStore({
+                prefix: reportUnsubscribeLimit.keyPrefix,
+                // biome-ignore lint/suspicious/noExplicitAny: ioredis returns unknown, rate-limit-redis expects RedisReply
+                sendCommand: (...args: string[]) => getRedisClient().call(...(args as [string, ...string[]])) as any,
+              }),
+            }
+          : {}),
+        handler: (_req, res) => {
+          ApiResponse.expressBuilder(res)
+            .withStatus(HTTPStatusCode.TOO_MANY_REQUESTS)
+            .withMessage('Too many unsubscribe requests. Please try again later.')
+            .buildAndSend();
+        },
+      }),
+    );
+  }
+
   // Public one-click unsubscribe route stays outside domain authentication and response caching.
   app.use('/api/report', ReportRouter);
 
@@ -206,12 +232,35 @@ export function createApp(): Express {
 }
 
 const scheduledJobs: Array<ReturnType<typeof cron.schedule>> = [];
+let activeReportJob: Promise<void> | undefined;
+
+function runReportJob(): void {
+  if (activeReportJob) {
+    logger.warn('Skipping monthly report job; previous run is still active', {
+      job: config.jobs.reportEmails?.name,
+      status: 'skipped',
+    });
+    return;
+  }
+  activeReportJob = Promise.resolve()
+    .then(async () => {
+      await processMonthlyReports();
+    })
+    .catch(() => {
+      logger.error('Monthly report job failed', {status: 'failed', errorCode: 'JOB_FAILED'});
+    })
+    .finally(() => {
+      activeReportJob = undefined;
+    });
+}
 
 async function stopServer(server: Server, signal: NodeJS.Signals): Promise<void> {
   logger.info('Received %s, shutting down gracefully', signal);
   for (const job of scheduledJobs.splice(0)) job.stop();
+  const pendingReportJob = activeReportJob;
   const closed = new Promise<void>(resolve => server.close(() => resolve()));
   await closed;
+  if (pendingReportJob) await pendingReportJob;
   await Promise.allSettled([pool.end(), closeRedis(), closeReportWorkbookPool()]);
   destroyS3Client();
   logger.info('Shutdown complete');
@@ -256,7 +305,7 @@ export function startServer(): Server {
     if (config.reports?.enabled && config.jobs.reportEmails) {
       const reportEmailsJob = config.jobs.reportEmails;
       scheduledJobs.push(
-        cron.schedule(reportEmailsJob.schedule, () => void processMonthlyReports(), {
+        cron.schedule(reportEmailsJob.schedule, runReportJob, {
           name: reportEmailsJob.name,
           timezone: reportEmailsJob.timezone,
         }),

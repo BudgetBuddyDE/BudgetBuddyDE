@@ -67,7 +67,7 @@ describe('report unsubscribe', () => {
         {redirect: 'manual'},
       );
       expect(response.status).toBe(302);
-      expect(response.headers.get('location')).toBe('https://app.example/settings/profile');
+      expect(response.headers.get('location')).toBe('https://app.example/settings/reports');
     } finally {
       await new Promise<void>(resolve => server.close(() => resolve()));
     }

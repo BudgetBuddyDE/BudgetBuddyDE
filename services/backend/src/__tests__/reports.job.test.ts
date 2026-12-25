@@ -131,13 +131,13 @@ beforeEach(() => {
   mocks.reserveDelivery.mockReset().mockResolvedValue(delivery());
   mocks.findDeliveryByKey.mockReset().mockResolvedValue(undefined);
   mocks.claimDelivery.mockReset().mockResolvedValue(undefined);
-  mocks.markDeliverySent.mockReset().mockResolvedValue(undefined);
-  mocks.markDeliveryFailed.mockReset().mockResolvedValue(undefined);
+  mocks.markDeliverySent.mockReset().mockResolvedValue(true);
+  mocks.markDeliveryFailed.mockReset().mockResolvedValue(true);
   mocks.recordPreferenceDelivery.mockReset().mockResolvedValue(undefined);
   mocks.clearForceRedelivery.mockReset().mockResolvedValue(undefined);
   mocks.isReportEnabled.mockReset().mockResolvedValue(true);
   mocks.loadReportDatasets.mockReset().mockImplementation(async (users: {ownerId: string}[]) => {
-    return new Map(users.map(user => [user.ownerId, makeDataset()]));
+    return {datasets: new Map(users.map(user => [user.ownerId, makeDataset()])), failures: new Map()};
   });
   mocks.computeContentHash.mockReset().mockReturnValue('hash-1');
   mocks.assertDatasetWithinLimits.mockReset();
@@ -150,7 +150,7 @@ beforeEach(() => {
 
 describe('processMonthlyReports', () => {
   it('sends a first report with deterministic idempotency key and records success', async () => {
-    const summary = await processMonthlyReports(now);
+    const summary = await processMonthlyReports(now, () => now);
 
     expect(summary).toEqual({processed: 1, sent: 1, skippedUnchanged: 0, skippedDuplicate: 0, failed: 0});
     expect(mocks.reserveDelivery).toHaveBeenCalledWith(
@@ -176,7 +176,7 @@ describe('processMonthlyReports', () => {
       }),
       expectedKey,
     );
-    expect(mocks.markDeliverySent).toHaveBeenCalledWith('delivery-1', 'resend-1', now);
+    expect(mocks.markDeliverySent).toHaveBeenCalledWith('delivery-1', 1, 'resend-1', now);
     expect(mocks.recordPreferenceDelivery).toHaveBeenCalledWith('user-a', 'sent', now);
     expect(mocks.clearForceRedelivery).not.toHaveBeenCalled();
     expect(mocks.logger.info).toHaveBeenCalledWith(
@@ -187,12 +187,12 @@ describe('processMonthlyReports', () => {
 
   it('skips unchanged reports before reserving and sends when the content hash changed', async () => {
     mocks.findLatestSuccessfulDelivery.mockResolvedValueOnce({contentHash: 'hash-1'});
-    const unchanged = await processMonthlyReports(now);
+    const unchanged = await processMonthlyReports(now, () => now);
     expect(unchanged).toMatchObject({skippedUnchanged: 1, sent: 0});
     expect(mocks.reserveDelivery).not.toHaveBeenCalled();
 
     mocks.findLatestSuccessfulDelivery.mockResolvedValueOnce({contentHash: 'old-hash'});
-    const changed = await processMonthlyReports(now);
+    const changed = await processMonthlyReports(now, () => now);
     expect(changed).toMatchObject({sent: 1, skippedUnchanged: 0});
     expect(mocks.reserveDelivery).toHaveBeenCalledOnce();
   });
@@ -205,7 +205,7 @@ describe('processMonthlyReports', () => {
       .mockResolvedValue([]);
     mocks.findLatestSuccessfulDelivery.mockResolvedValue({contentHash: 'hash-1'});
 
-    const summary = await processMonthlyReports(now);
+    const summary = await processMonthlyReports(now, () => now);
 
     expect(summary).toMatchObject({sent: 1});
     expect(mocks.reserveDelivery).toHaveBeenCalledWith(
@@ -227,7 +227,7 @@ describe('processMonthlyReports', () => {
     mocks.reserveDelivery.mockResolvedValue(undefined);
     mocks.findDeliveryByKey.mockResolvedValue(delivery('delivery-9', 'sent'));
 
-    const summary = await processMonthlyReports(now);
+    const summary = await processMonthlyReports(now, () => now);
 
     expect(summary).toMatchObject({skippedDuplicate: 1});
     expect(mocks.clearForceRedelivery).toHaveBeenCalledWith('user-a', forceAt, now);
@@ -238,16 +238,17 @@ describe('processMonthlyReports', () => {
     mocks.reserveDelivery.mockResolvedValue(undefined);
     mocks.findDeliveryByKey.mockResolvedValue(delivery('delivery-2', 'failed'));
     mocks.claimDelivery.mockResolvedValueOnce(delivery('delivery-2'));
-    expect(await processMonthlyReports(now)).toMatchObject({sent: 1});
+    expect(await processMonthlyReports(now, () => now)).toMatchObject({sent: 1});
     expect(mocks.claimDelivery).toHaveBeenCalledWith(
       'user-a:2026-11:hash-1',
+      'hash-1',
       new Date(now.getTime() - 15 * 60_000),
       now,
     );
 
     mocks.reserveDelivery.mockResolvedValue(undefined);
     mocks.claimDelivery.mockResolvedValueOnce(undefined);
-    expect(await processMonthlyReports(now)).toMatchObject({skippedDuplicate: 1, sent: 0});
+    expect(await processMonthlyReports(now, () => now)).toMatchObject({skippedDuplicate: 1, sent: 0});
     expect(mocks.logger.info).toHaveBeenCalledWith(
       'Report delivery skipped',
       expect.objectContaining({status: 'skipped_in_flight', deliveryId: 'delivery-2'}),
@@ -258,56 +259,56 @@ describe('processMonthlyReports', () => {
     mocks.assertDatasetWithinLimits.mockImplementationOnce(() => {
       throw new ReportError('TRANSACTION_LIMIT_EXCEEDED');
     });
-    expect(await processMonthlyReports(now)).toMatchObject({failed: 1});
-    expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 'TRANSACTION_LIMIT_EXCEEDED', now);
+    expect(await processMonthlyReports(now, () => now)).toMatchObject({failed: 1});
+    expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 1, 'TRANSACTION_LIMIT_EXCEEDED', now);
     expect(mocks.recordPreferenceDelivery).toHaveBeenCalledWith('user-a', 'failed', now);
     expect(mocks.sendReportEmail).not.toHaveBeenCalled();
 
     mocks.markDeliveryFailed.mockClear();
     mocks.generate.mockRejectedValueOnce(new ReportError('WORKBOOK_SIZE_LIMIT_EXCEEDED'));
-    expect(await processMonthlyReports(now)).toMatchObject({failed: 1});
-    expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 'WORKBOOK_SIZE_LIMIT_EXCEEDED', now);
+    expect(await processMonthlyReports(now, () => now)).toMatchObject({failed: 1});
+    expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 1, 'WORKBOOK_SIZE_LIMIT_EXCEEDED', now);
 
     mocks.generate.mockRejectedValueOnce(new Error('unknown'));
-    await processMonthlyReports(now);
-    expect(mocks.markDeliveryFailed).toHaveBeenLastCalledWith('delivery-1', 'WORKBOOK_GENERATION_FAILED', now);
+    await processMonthlyReports(now, () => now);
+    expect(mocks.markDeliveryFailed).toHaveBeenLastCalledWith('delivery-1', 1, 'WORKBOOK_GENERATION_FAILED', now);
   });
 
   it('does not send when reports were disabled mid-flight or unsubscribe secret is missing', async () => {
     mocks.isReportEnabled.mockResolvedValueOnce(false);
-    expect(await processMonthlyReports(now)).toMatchObject({failed: 1});
-    expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 'DISABLED', now);
+    expect(await processMonthlyReports(now, () => now)).toMatchObject({failed: 1});
+    expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 1, 'DISABLED', now);
     expect(mocks.generate).not.toHaveBeenCalled();
 
     mocks.markDeliveryFailed.mockClear();
     mocks.config.reports.unsubscribeSecret = undefined;
-    expect(await processMonthlyReports(now)).toMatchObject({failed: 1});
-    expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 'EMAIL_DELIVERY_FAILED', now);
+    expect(await processMonthlyReports(now, () => now)).toMatchObject({failed: 1});
+    expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 1, 'EMAIL_DELIVERY_FAILED', now);
     expect(mocks.sendReportEmail).not.toHaveBeenCalled();
   });
 
   it('does not send when reports are disabled while the workbook is generated', async () => {
     mocks.isReportEnabled.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-    expect(await processMonthlyReports(now)).toMatchObject({failed: 1});
+    expect(await processMonthlyReports(now, () => now)).toMatchObject({failed: 1});
     expect(mocks.generate).toHaveBeenCalledOnce();
-    expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 'DISABLED', now);
+    expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 1, 'DISABLED', now);
     expect(mocks.sendReportEmail).not.toHaveBeenCalled();
   });
 
   it('maps Resend rate limits, generic errors and thrown requests to sanitized codes', async () => {
     mocks.sendReportEmail.mockResolvedValueOnce([null, {name: 'rate_limit_exceeded'}]);
-    await processMonthlyReports(now);
-    expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 'RATE_LIMITED', now);
+    await processMonthlyReports(now, () => now);
+    expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 1, 'RATE_LIMITED', now);
 
     mocks.markDeliveryFailed.mockClear();
     mocks.sendReportEmail.mockResolvedValueOnce([null, {name: 'validation_error'}]);
-    await processMonthlyReports(now);
-    expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 'EMAIL_DELIVERY_FAILED', now);
+    await processMonthlyReports(now, () => now);
+    expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 1, 'EMAIL_DELIVERY_FAILED', now);
 
     mocks.markDeliveryFailed.mockClear();
     mocks.sendReportEmail.mockRejectedValueOnce(new Error('network'));
-    await processMonthlyReports(now);
-    expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 'EMAIL_DELIVERY_FAILED', now);
+    await processMonthlyReports(now, () => now);
+    expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 1, 'EMAIL_DELIVERY_FAILED', now);
   });
 
   it('skips unverified users and periods ending before the latest opt-in', async () => {
@@ -319,7 +320,7 @@ describe('processMonthlyReports', () => {
       ])
       .mockResolvedValue([]);
 
-    const summary = await processMonthlyReports(now);
+    const summary = await processMonthlyReports(now, () => now);
 
     expect(summary).toEqual({processed: 2, sent: 0, skippedUnchanged: 0, skippedDuplicate: 0, failed: 0});
     expect(mocks.loadReportDatasets).not.toHaveBeenCalled();
@@ -336,7 +337,7 @@ describe('processMonthlyReports', () => {
       return delivery(`delivery-${ownerId}`);
     });
 
-    const summary = await processMonthlyReports(now);
+    const summary = await processMonthlyReports(now, () => now);
 
     expect(mocks.loadEnabledReportUsers).toHaveBeenNthCalledWith(1, undefined, 2);
     expect(mocks.loadEnabledReportUsers).toHaveBeenNthCalledWith(2, 'user-b', 2);
@@ -347,9 +348,73 @@ describe('processMonthlyReports', () => {
     });
   });
 
+  it('reports preflight limit failures without generating a workbook', async () => {
+    mocks.loadReportDatasets.mockResolvedValueOnce({
+      datasets: new Map(),
+      failures: new Map([['user-a', 'TRANSACTION_LIMIT_EXCEEDED']]),
+    });
+    expect(await processMonthlyReports(now, () => now)).toMatchObject({failed: 1});
+    expect(mocks.generate).not.toHaveBeenCalled();
+    expect(mocks.sendReportEmail).not.toHaveBeenCalled();
+    expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 1, 'TRANSACTION_LIMIT_EXCEEDED', now);
+  });
+
+  it('ignores stale claims that no longer own the pending delivery', async () => {
+    mocks.isReportEnabled.mockResolvedValueOnce(false);
+    mocks.markDeliveryFailed.mockResolvedValueOnce(false);
+    expect(await processMonthlyReports(now, () => now)).toMatchObject({skippedDuplicate: 1});
+    expect(mocks.recordPreferenceDelivery).not.toHaveBeenCalled();
+    expect(mocks.logger.info).toHaveBeenCalledWith(
+      'Report delivery skipped',
+      expect.objectContaining({status: 'skipped_stale_claim'}),
+    );
+
+    mocks.markDeliverySent.mockResolvedValueOnce(false);
+    expect(await processMonthlyReports(now, () => now)).toMatchObject({skippedDuplicate: 1});
+    expect(mocks.recordPreferenceDelivery).not.toHaveBeenCalled();
+  });
+
+  it('keeps accepted deliveries sent when post-send bookkeeping fails', async () => {
+    mocks.recordPreferenceDelivery.mockRejectedValueOnce(new Error('cache unavailable'));
+    expect(await processMonthlyReports(now, () => now)).toMatchObject({sent: 1, failed: 0});
+    expect(mocks.markDeliverySent).toHaveBeenCalledWith('delivery-1', 1, 'resend-1', now);
+    expect(mocks.markDeliveryFailed).not.toHaveBeenCalled();
+    expect(mocks.logger.error).toHaveBeenCalledWith(
+      'Report preference update failed',
+      expect.objectContaining({status: 'sent'}),
+    );
+  });
+
+  it('does not mark a delivery failed when persisting the sent status itself fails', async () => {
+    mocks.markDeliverySent.mockRejectedValueOnce(new Error('database unavailable'));
+    expect(await processMonthlyReports(now, () => now)).toMatchObject({failed: 1});
+    expect(mocks.markDeliveryFailed).not.toHaveBeenCalled();
+    expect(mocks.recordPreferenceDelivery).not.toHaveBeenCalled();
+    expect(mocks.logger.error).toHaveBeenCalledWith(
+      'Report delivery bookkeeping failed',
+      expect.objectContaining({deliveryId: 'delivery-1'}),
+    );
+  });
+
+  it('uses fresh clock timestamps for reservations and claims', async () => {
+    const times = [
+      new Date('2026-12-25T13:00:00.000Z'),
+      new Date('2026-12-25T14:00:00.000Z'),
+      new Date('2026-12-25T15:00:00.000Z'),
+      new Date('2026-12-25T16:00:00.000Z'),
+      new Date('2026-12-25T17:00:00.000Z'),
+      new Date('2026-12-25T18:00:00.000Z'),
+    ];
+    let index = 0;
+    const clock = () => times[Math.min(index++, times.length - 1)];
+    await processMonthlyReports(now, clock);
+    expect(mocks.reserveDelivery).toHaveBeenCalledWith(expect.objectContaining({now: times[0]}));
+    expect(mocks.markDeliverySent).toHaveBeenCalledWith('delivery-1', 1, 'resend-1', expect.any(Date));
+  });
+
   it('logs and returns an empty summary when loading users fails', async () => {
     mocks.loadEnabledReportUsers.mockReset().mockRejectedValueOnce(new Error('database unavailable'));
-    const summary = await processMonthlyReports(now);
+    const summary = await processMonthlyReports(now, () => now);
     expect(summary).toEqual({processed: 0, sent: 0, skippedUnchanged: 0, skippedDuplicate: 0, failed: 0});
     expect(mocks.logger.error).toHaveBeenCalledWith('Error processing monthly reports', {
       status: 'failed',

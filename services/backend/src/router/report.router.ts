@@ -18,5 +18,5 @@ reportRouter.post('/unsubscribe', async (req, res, next) => {
 });
 
 reportRouter.get('/unsubscribe', (_req, res) => {
-  res.redirect(302, `${config.mcp.webOrigin}/settings/profile`);
+  res.redirect(302, `${config.mcp.webOrigin}/settings/reports`);
 });

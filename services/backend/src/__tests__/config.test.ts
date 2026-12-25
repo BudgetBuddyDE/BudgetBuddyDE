@@ -77,6 +77,11 @@ describe('AppConfig', () => {
       leaseTimeoutMinutes: 15,
       workerPoolSize: 2,
       workerQueueSize: 8,
+      unsubscribeRateLimit: {
+        enabled: false,
+        keyPrefix: 'rate-limit:@budgetbuddyde/backend:report-unsubscribe:',
+        options: expect.objectContaining({limit: 30, windowMs: 15 * 60 * 1000, statusCode: 429}),
+      },
     });
     expect(config.auth.baseUrl).toBe('http://localhost:9010');
     expect(config.auth.redis).toEqual({url: undefined, database: 0});
@@ -180,6 +185,11 @@ describe('AppConfig', () => {
       leaseTimeoutMinutes: 9,
       workerPoolSize: 3,
       workerQueueSize: 4,
+      unsubscribeRateLimit: {
+        enabled: false,
+        keyPrefix: 'rate-limit:@budgetbuddyde/backend:report-unsubscribe:',
+        options: expect.objectContaining({limit: 30, windowMs: 15 * 60 * 1000, statusCode: 429}),
+      },
     });
     expect(() => createConfig({REPORT_EMAILS_ENABLED: 'true'})).toThrow(EnvironmentNotSetError);
     expect(() => createConfig({REPORT_UNSUBSCRIBE_SECRET: 'too-short'})).toThrow('32 printable ASCII');
@@ -188,13 +198,13 @@ describe('AppConfig', () => {
     );
     expect(() => createConfig({REPORT_MAX_TRANSACTIONS: '0'})).toThrow('positive integer');
     expect(() => createConfig({REPORT_MAX_TRANSACTIONS: 'abc'})).toThrow('positive integer');
-    expect(
-      createConfig({
-        NODE_ENV: 'production',
-        BASE_URL: 'https://api.example.test',
-        TRUSTED_ORIGINS: 'https://app.example.test',
-      }).reports.from,
-    ).toBe('Reports <reports@mail.budget-buddy.de>');
+    const production = createConfig({
+      NODE_ENV: 'production',
+      BASE_URL: 'https://api.example.test',
+      TRUSTED_ORIGINS: 'https://app.example.test',
+    });
+    expect(production.reports.from).toBe('Reports <reports@mail.budget-buddy.de>');
+    expect(production.reports.unsubscribeRateLimit.enabled).toBe(true);
   });
 });
 

@@ -54,7 +54,7 @@ export class WorkbookPool {
   private readonly workers: Worker[] = [];
   private readonly idle: Worker[] = [];
   private readonly busy = new Map<Worker, number>();
-  private readonly failedWorkers = new Set<Worker>();
+  private readonly failedWorkers = new WeakSet<Worker>();
   private readonly pending = new Map<number, IQueueEntry>();
   private readonly queue: IQueueEntry[] = [];
   private nextId = 1;
@@ -71,9 +71,12 @@ export class WorkbookPool {
     worker.on('message', (message: IWorkerResponse) => this.handleMessage(worker, message));
     worker.on('error', error => this.handleFailure(worker, error));
     worker.on('exit', code => {
-      if (!this.closed && !this.failedWorkers.has(worker)) {
-        this.handleFailure(worker, new Error(`Workbook worker exited with ${code}`));
+      if (this.closed) return;
+      if (this.failedWorkers.has(worker)) {
+        this.failedWorkers.delete(worker);
+        return;
       }
+      this.handleFailure(worker, new Error(`Workbook worker exited with ${code}`));
     });
     return worker;
   }
@@ -113,7 +116,7 @@ export class WorkbookPool {
     if (workerIndex >= 0) this.workers.splice(workerIndex, 1);
     const idleIndex = this.idle.indexOf(worker);
     if (idleIndex >= 0) this.idle.splice(idleIndex, 1);
-    if (!this.closed) {
+    if (!this.closed && this.queue.length > 0) {
       const replacement = this.spawnWorker();
       this.workers.push(replacement);
       this.idle.push(replacement);
@@ -180,7 +183,6 @@ export class WorkbookPool {
     this.pending.clear();
     this.busy.clear();
     this.idle.length = 0;
-    this.failedWorkers.clear();
     const workers = this.workers.splice(0);
     await Promise.allSettled(workers.map(worker => worker.terminate()));
   }

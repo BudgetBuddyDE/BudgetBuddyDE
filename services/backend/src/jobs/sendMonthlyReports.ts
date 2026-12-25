@@ -37,22 +37,63 @@ interface IReportUser extends IEnabledReportUser {
   period: IReportPeriod;
 }
 
+interface IClaimIdentity {
+  id: string;
+  attemptCount: number;
+}
+
 function errorCodeFrom(error: unknown, fallback: TReportErrorCode): TReportErrorCode {
   return error instanceof ReportError ? error.code : fallback;
 }
 
+function createFailureDataset(user: IReportUser): IReportDataset {
+  return {
+    version: 1,
+    periodKey: user.period.key,
+    periodStart: user.period.startDate,
+    periodEnd: user.period.endDate,
+    language: user.language,
+    currency: user.currency,
+    timeZone: user.timeZone,
+    transactions: [],
+    recurringPayments: [],
+    budgets: [],
+    categoryTotals: [],
+    paymentMethodTotals: [],
+    overview: {
+      transactionCount: 0,
+      incomeTotal: 0,
+      expenseTotal: 0,
+      netTotal: 0,
+      executionCount: 0,
+      executionTotal: 0,
+      budgetCount: 0,
+      budgetsOverTarget: 0,
+    },
+  };
+}
+
 async function markFailed(
   user: IReportUser,
-  deliveryId: string,
+  delivery: IClaimIdentity,
   errorCode: TReportErrorCode,
-  now: Date,
+  clock: () => Date,
   started: number,
   dataset: IReportDataset,
-): Promise<'failed'> {
-  await markDeliveryFailed(deliveryId, errorCode, now);
+): Promise<'failed' | 'skipped_duplicate'> {
+  const now = clock();
+  const updated = await markDeliveryFailed(delivery.id, delivery.attemptCount, errorCode, now);
+  if (!updated) {
+    logger.info('Report delivery skipped', {
+      deliveryId: delivery.id,
+      periodKey: user.period.key,
+      status: 'skipped_stale_claim',
+    });
+    return 'skipped_duplicate';
+  }
   await recordPreferenceDelivery(user.ownerId, 'failed', now);
   logger.warn('Report delivery failed', {
-    deliveryId,
+    deliveryId: delivery.id,
     periodKey: user.period.key,
     status: 'failed',
     errorCode,
@@ -66,8 +107,9 @@ async function markFailed(
 async function deliverReport(
   user: IReportUser,
   dataset: IReportDataset,
-  now: Date,
   workbookLimiter: <T>(task: () => Promise<T>) => Promise<T>,
+  clock: () => Date,
+  preflightError?: TReportErrorCode,
 ): Promise<'sent' | 'skipped_unchanged' | 'skipped_duplicate' | 'failed'> {
   const started = performance.now();
   const contentHash = computeContentHash(dataset);
@@ -98,13 +140,13 @@ async function deliverReport(
     deliveryKey,
     forced,
     forceRequestedAt: forced ? forceAt : null,
-    now,
+    now: clock(),
   });
 
   if (!delivery) {
     const existing = await findDeliveryByKey(deliveryKey);
     if (existing?.status === 'sent') {
-      if (forced) await clearForceRedelivery(user.ownerId, forceAt, now);
+      if (forced) await clearForceRedelivery(user.ownerId, forceAt, clock());
       logger.info('Report delivery skipped', {
         deliveryId: existing.id,
         periodKey: user.period.key,
@@ -112,8 +154,9 @@ async function deliverReport(
       });
       return 'skipped_duplicate';
     }
-    const leaseCutoff = new Date(now.getTime() - config.reports.leaseTimeoutMinutes * 60_000);
-    delivery = await claimDelivery(deliveryKey, leaseCutoff, now);
+    const claimedAt = clock();
+    const leaseCutoff = new Date(claimedAt.getTime() - config.reports.leaseTimeoutMinutes * 60_000);
+    delivery = await claimDelivery(deliveryKey, contentHash, leaseCutoff, claimedAt);
     if (!delivery) {
       logger.info('Report delivery skipped', {
         ...(existing ? {deliveryId: existing.id} : {}),
@@ -124,78 +167,128 @@ async function deliverReport(
     }
   }
 
-  const deliveryId = delivery.id;
+  const claim: IClaimIdentity = {id: delivery.id, attemptCount: delivery.attemptCount};
+  if (preflightError) {
+    return markFailed(user, claim, preflightError, clock, started, dataset);
+  }
+
   try {
     assertDatasetWithinLimits(dataset, config.reports);
   } catch (error) {
-    return markFailed(user, deliveryId, errorCodeFrom(error, 'WORKBOOK_GENERATION_FAILED'), now, started, dataset);
+    return markFailed(user, claim, errorCodeFrom(error, 'WORKBOOK_GENERATION_FAILED'), clock, started, dataset);
   }
 
   if (!(await isReportEnabled(user.ownerId))) {
-    return markFailed(user, deliveryId, 'DISABLED', now, started, dataset);
+    return markFailed(user, claim, 'DISABLED', clock, started, dataset);
   }
 
   let workbook: Buffer;
   try {
+    const generatedAt = clock();
     workbook = await workbookLimiter(() =>
       getReportWorkbookPool().generate({
         dataset,
-        generatedAt: now.toISOString(),
+        generatedAt: generatedAt.toISOString(),
         limits: config.reports,
-        settingsUrl: `${config.mcp.webOrigin}/settings/profile`,
+        settingsUrl: `${config.mcp.webOrigin}/settings/reports`,
       }),
     );
   } catch (error) {
-    return markFailed(user, deliveryId, errorCodeFrom(error, 'WORKBOOK_GENERATION_FAILED'), now, started, dataset);
+    return markFailed(user, claim, errorCodeFrom(error, 'WORKBOOK_GENERATION_FAILED'), clock, started, dataset);
   }
 
   if (!(await isReportEnabled(user.ownerId))) {
-    return markFailed(user, deliveryId, 'DISABLED', now, started, dataset);
+    return markFailed(user, claim, 'DISABLED', clock, started, dataset);
   }
 
   const secret = config.reports.unsubscribeSecret;
   if (!secret) {
-    return markFailed(user, deliveryId, 'EMAIL_DELIVERY_FAILED', now, started, dataset);
+    return markFailed(user, claim, 'EMAIL_DELIVERY_FAILED', clock, started, dataset);
   }
-  const token = createUnsubscribeToken(user.ownerId, secret, now);
+  const token = createUnsubscribeToken(user.ownerId, secret, clock());
   const unsubscribeUrl = `${config.auth.baseUrl}/api/report/unsubscribe?token=${encodeURIComponent(token)}`;
-  const settingsUrl = `${config.mcp.webOrigin}/settings/profile`;
+  const settingsUrl = `${config.mcp.webOrigin}/settings/reports`;
   const emailContent = buildReportEmailContent(dataset, settingsUrl, unsubscribeUrl);
   const idempotencyKey = createHash('sha256').update(deliveryKey, 'utf8').digest('hex');
 
+  let sendResult: Awaited<ReturnType<typeof resendManager.sendReportEmail>>;
   try {
-    const [result, error] = await resendManager.sendReportEmail(
+    sendResult = await resendManager.sendReportEmail(
       user.email,
       {...emailContent, attachment: workbook},
       idempotencyKey,
     );
-    if (error || !result) {
-      const rateLimited =
-        error !== null &&
-        (('name' in error && error.name === 'rate_limit_exceeded') ||
-          ('statusCode' in error && error.statusCode === 429));
-      const errorCode: TReportErrorCode = rateLimited ? 'RATE_LIMITED' : 'EMAIL_DELIVERY_FAILED';
-      return markFailed(user, deliveryId, errorCode, now, started, dataset);
-    }
+  } catch {
+    return markFailed(user, claim, 'EMAIL_DELIVERY_FAILED', clock, started, dataset);
+  }
 
-    await markDeliverySent(deliveryId, result.id, now);
-    await recordPreferenceDelivery(user.ownerId, 'sent', now);
-    if (forced) await clearForceRedelivery(user.ownerId, forceAt, now);
-    logger.info('Report delivery completed', {
-      deliveryId,
+  const [result, error] = sendResult;
+  if (error || !result) {
+    const rateLimited =
+      error !== null &&
+      (('name' in error && error.name === 'rate_limit_exceeded') ||
+        ('statusCode' in error && error.statusCode === 429));
+    const errorCode: TReportErrorCode = rateLimited ? 'RATE_LIMITED' : 'EMAIL_DELIVERY_FAILED';
+    return markFailed(user, claim, errorCode, clock, started, dataset);
+  }
+
+  // Resend accepted the email. Never downgrade the delivery to failed due to later bookkeeping errors.
+  let recorded: boolean;
+  try {
+    recorded = await markDeliverySent(claim.id, claim.attemptCount, result.id, clock());
+  } catch {
+    logger.error('Report delivery bookkeeping failed', {
+      deliveryId: claim.id,
+      periodKey: user.period.key,
+      status: 'failed',
+      errorCode: 'BOOKKEEPING_FAILED',
+    });
+    return 'failed';
+  }
+  if (!recorded) {
+    logger.info('Report delivery skipped', {
+      deliveryId: claim.id,
+      periodKey: user.period.key,
+      status: 'skipped_stale_claim',
+    });
+    return 'skipped_duplicate';
+  }
+
+  try {
+    await recordPreferenceDelivery(user.ownerId, 'sent', clock());
+  } catch {
+    logger.error('Report preference update failed', {
+      deliveryId: claim.id,
       periodKey: user.period.key,
       status: 'sent',
-      transactionCount: dataset.overview.transactionCount,
-      executionCount: dataset.overview.executionCount,
-      durationMs: Math.round(performance.now() - started),
+      errorCode: 'BOOKKEEPING_FAILED',
     });
-    return 'sent';
-  } catch {
-    return markFailed(user, deliveryId, 'EMAIL_DELIVERY_FAILED', now, started, dataset);
   }
+  if (forced) {
+    try {
+      await clearForceRedelivery(user.ownerId, forceAt, clock());
+    } catch {
+      logger.error('Report force flag update failed', {
+        deliveryId: claim.id,
+        periodKey: user.period.key,
+        status: 'sent',
+        errorCode: 'BOOKKEEPING_FAILED',
+      });
+    }
+  }
+
+  logger.info('Report delivery completed', {
+    deliveryId: claim.id,
+    periodKey: user.period.key,
+    status: 'sent',
+    transactionCount: dataset.overview.transactionCount,
+    executionCount: dataset.overview.executionCount,
+    durationMs: Math.round(performance.now() - started),
+  });
+  return 'sent';
 }
 
-async function processReports(now: Date): Promise<IReportJobSummary> {
+async function processReports(now: Date, clock: () => Date): Promise<IReportJobSummary> {
   const summary: IReportJobSummary = {
     processed: 0,
     sent: 0,
@@ -220,7 +313,7 @@ async function processReports(now: Date): Promise<IReportJobSummary> {
         .filter(user => isPeriodEligible(user.period, user.reportOptedInAt));
 
       if (eligible.length > 0) {
-        const datasets = await loadReportDatasets(
+        const batch = await loadReportDatasets(
           eligible.map(user => ({
             ownerId: user.ownerId,
             language: user.language,
@@ -228,14 +321,20 @@ async function processReports(now: Date): Promise<IReportJobSummary> {
             timeZone: user.timeZone,
             period: user.period,
           })),
+          config.reports,
           config.reports.dataConcurrency,
         );
         const results = await mapWithConcurrencySettled(eligible, config.reports.deliveryConcurrency, async user => {
-          const dataset = datasets.get(user.ownerId);
+          const failure = batch.failures.get(user.ownerId);
+          const dataset = batch.datasets.get(user.ownerId) ?? (failure ? createFailureDataset(user) : undefined);
           if (!dataset) return 'failed' as const;
           return requestScope(() => {
             identify(pseudonym(user.ownerId));
-            return operation('reports.delivery', () => deliverReport(user, dataset, now, workbookLimiter), true);
+            return operation(
+              'reports.delivery',
+              () => deliverReport(user, dataset, workbookLimiter, clock, failure),
+              true,
+            );
           });
         });
         for (const result of results) {
@@ -265,6 +364,9 @@ async function processReports(now: Date): Promise<IReportJobSummary> {
 }
 
 /** Processes all enabled users in bounded batches; safe to run repeatedly and in parallel. */
-export async function processMonthlyReports(now = new Date()): Promise<IReportJobSummary> {
-  return requestScope(() => operation('reports.job', () => processReports(now), true));
+export async function processMonthlyReports(
+  now = new Date(),
+  clock: () => Date = () => new Date(),
+): Promise<IReportJobSummary> {
+  return requestScope(() => operation('reports.job', () => processReports(now, clock), true));
 }

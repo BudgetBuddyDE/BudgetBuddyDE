@@ -14,6 +14,24 @@ const updateSchema = UpdatePreferencePayload;
 /** Consent text version stored on opt-in; increment when the wording changes. */
 export const REPORT_CONSENT_VERSION = '1';
 
+/** Projects a preference row onto the public API contract, excluding operator-only fields. */
+function toPublicPreference(preference: typeof preferences.$inferSelect) {
+  return {
+    ownerId: preference.ownerId,
+    onboardingCompleted: preference.onboardingCompleted,
+    language: preference.language,
+    timeZone: preference.timeZone,
+    currency: preference.currency,
+    reportEnabled: preference.reportEnabled,
+    reportOptedInAt: preference.reportOptedInAt,
+    reportOptedOutAt: preference.reportOptedOutAt,
+    reportLastDeliveryAt: preference.reportLastDeliveryAt,
+    reportLastDeliveryStatus: preference.reportLastDeliveryStatus,
+    createdAt: preference.createdAt,
+    updatedAt: preference.updatedAt,
+  };
+}
+
 async function getOrCreate(userId: string) {
   const [current] = await db.select().from(preferences).where(eq(preferences.ownerId, userId)).limit(1);
   if (current) return current;
@@ -32,7 +50,7 @@ async function getOrCreate(userId: string) {
 export async function get(userId: string) {
   const preference = await getOrCreate(userId);
   return normalizeResponse(
-    ApiResponse.builder().withStatus(HTTPStatusCode.OK).withData(preference).withFrom('db').build(),
+    ApiResponse.builder().withStatus(HTTPStatusCode.OK).withData(toPublicPreference(preference)).withFrom('db').build(),
   );
 }
 
@@ -90,6 +108,6 @@ export async function update(userId: string, input: unknown) {
 
   await invalidateDomainMutation(userId, '/api/preference');
   return normalizeResponse(
-    ApiResponse.builder().withStatus(HTTPStatusCode.OK).withData(updated).withFrom('db').build(),
+    ApiResponse.builder().withStatus(HTTPStatusCode.OK).withData(toPublicPreference(updated)).withFrom('db').build(),
   );
 }

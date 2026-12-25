@@ -68,7 +68,7 @@ describe('WorkbookPool', () => {
     await pool.close();
   });
 
-  it('rejects active work and replaces a crashed or exited worker', async () => {
+  it('rejects active work and spares replacements until new work arrives', async () => {
     const workers: FakeWorker[] = [];
     const pool = new WorkbookPool({
       size: 1,
@@ -81,17 +81,22 @@ describe('WorkbookPool', () => {
     });
     const first = pool.generate(task);
     workers[0].emit('error', new Error('crashed'));
-    // A crashing worker also emits exit; the failed-worker guard must prevent a second replacement.
+    // A crashing worker also emits exit; the failed-worker guard must prevent a second failure path.
     workers[0].emit('exit', 1);
     await expect(first).rejects.toThrow('crashed');
-    expect(workers).toHaveLength(2);
+    // No queued work: keep the pool below size until generate replenishes it.
+    expect(workers).toHaveLength(1);
+
     const second = pool.generate(task);
+    expect(workers).toHaveLength(2);
     workers[1].emit('exit', 0);
     await expect(second).rejects.toThrow('exited with 0');
-    expect(workers).toHaveLength(3);
+    expect(workers).toHaveLength(2);
 
     const third = pool.generate(task);
     const fourth = pool.generate(task);
+    // The queued task triggers a replacement for the failed busy worker.
+    expect(workers).toHaveLength(3);
     const closePromise = pool.close();
     await expect(third).rejects.toThrow('closed');
     await expect(fourth).rejects.toThrow('closed');

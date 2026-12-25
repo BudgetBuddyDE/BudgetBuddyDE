@@ -127,7 +127,7 @@ describe('report workbook', () => {
       fixture(),
       '2026-12-25T02:00:00.000Z',
       limits,
-      'https://app.example/settings/profile',
+      'https://app.example/settings/reports',
     );
     expect(buffer.length).toBeGreaterThan(1000);
     const workbook = new ExcelJS.Workbook();
@@ -179,7 +179,7 @@ describe('report workbook', () => {
 
     const readMe = workbook.getWorksheet('Read me')!;
     expect(readMe.getRow(1).getCell(1).value).toBe('BudgetBuddy monthly report');
-    expect(readMe.getRow(4).getCell(1).value).toBe('Manage report settings: https://app.example/settings/profile');
+    expect(readMe.getRow(4).getCell(1).value).toBe('Manage report settings: https://app.example/settings/reports');
     expect(readMe.rowCount).toBeGreaterThanOrEqual(9);
   });
 

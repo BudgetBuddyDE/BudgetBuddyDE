@@ -111,6 +111,7 @@ export async function findDeliveryByKey(deliveryKey: string): Promise<IClaimedDe
 /** Reclaims a failed row or an expired pending lease atomically without blocking other instances. */
 export async function claimDelivery(
   deliveryKey: string,
+  contentHash: string,
   leaseCutoff: Date,
   now: Date,
 ): Promise<IClaimedDelivery | undefined> {
@@ -118,6 +119,7 @@ export async function claimDelivery(
     .update(reportDeliveries)
     .set({
       status: 'pending',
+      contentHash,
       attemptCount: sql`${reportDeliveries.attemptCount} + 1`,
       errorCode: null,
       resendMessageId: null,
@@ -141,22 +143,44 @@ export async function claimDelivery(
   return row;
 }
 
-export async function markDeliverySent(deliveryId: string, messageId: string, now: Date): Promise<void> {
-  await db
+export async function markDeliverySent(
+  deliveryId: string,
+  attemptCount: number,
+  messageId: string,
+  now: Date,
+): Promise<boolean> {
+  const rows = await db
     .update(reportDeliveries)
     .set({status: 'sent', resendMessageId: messageId, errorCode: null, sentAt: now, updatedAt: now})
-    .where(eq(reportDeliveries.id, deliveryId));
+    .where(
+      and(
+        eq(reportDeliveries.id, deliveryId),
+        eq(reportDeliveries.attemptCount, attemptCount),
+        eq(reportDeliveries.status, 'pending'),
+      ),
+    )
+    .returning({id: reportDeliveries.id});
+  return rows.length > 0;
 }
 
 export async function markDeliveryFailed(
   deliveryId: string,
+  attemptCount: number,
   errorCode: string,
   now: Date,
-): Promise<void> {
-  await db
+): Promise<boolean> {
+  const rows = await db
     .update(reportDeliveries)
     .set({status: 'failed', errorCode, updatedAt: now})
-    .where(eq(reportDeliveries.id, deliveryId));
+    .where(
+      and(
+        eq(reportDeliveries.id, deliveryId),
+        eq(reportDeliveries.attemptCount, attemptCount),
+        eq(reportDeliveries.status, 'pending'),
+      ),
+    )
+    .returning({id: reportDeliveries.id});
+  return rows.length > 0;
 }
 
 export async function recordPreferenceDelivery(
@@ -186,7 +210,7 @@ export async function clearForceRedelivery(
     .where(
       and(
         eq(preferences.ownerId, ownerId),
-        eq(preferences.reportForceRedeliveryAt, forceRequestedAt),
+        sql`date_trunc('milliseconds', ${preferences.reportForceRedeliveryAt}) = ${forceRequestedAt}`,
       ),
     );
   await invalidateUserCaches(ownerId, ['/api/preference']);

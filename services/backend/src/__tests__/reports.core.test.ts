@@ -293,6 +293,37 @@ describe('report dataset', () => {
     expect(dataset.transactions[0].paymentMethodName).toBe('Bank');
   });
 
+  it('orders identical-timestamp executions deterministically regardless of source order', () => {
+    const makeExecution = (receiver: string, recurringPaymentId: string): IReportRawExecution => ({
+      ownerId: 'user-a',
+      recurringPaymentId,
+      contentHash: `hash-${receiver}`,
+      transactionId: null,
+      scheduledFor: '2026-11-10',
+      executedAt: '2026-11-10T08:00:00.000Z',
+      content: createPaymentSnapshot(
+        {
+          ownerId: 'user-a',
+          categoryId: '11111111-1111-4111-8111-111111111111',
+          paymentMethodId: '44444444-4444-4444-8444-444444444444',
+          receiver,
+          transferAmount: -10,
+          information: null,
+        },
+        '2026-11-10',
+      ),
+    });
+    const first = baseInput();
+    first.executions = [makeExecution('Alpha', 'rp-1'), makeExecution('Beta', 'rp-2')];
+    const second = baseInput();
+    second.executions = [makeExecution('Beta', 'rp-2'), makeExecution('Alpha', 'rp-1')];
+    const firstDataset = buildReportDataset(first);
+    const secondDataset = buildReportDataset(second);
+    expect(firstDataset.recurringPayments.map(execution => execution.receiver)).toEqual(['Alpha', 'Beta']);
+    expect(secondDataset.recurringPayments.map(execution => execution.receiver)).toEqual(['Alpha', 'Beta']);
+    expect(computeContentHash(firstDataset)).toBe(computeContentHash(secondDataset));
+  });
+
   it('produces canonical hashes independent of key order and enforces limits', () => {
     const dataset = buildReportDataset(baseInput());
     expect(canonicalJson({b: 1, a: {d: [2, {z: 1, y: 2}]}})).toBe('{"a":{"d":[2,{"y":2,"z":1}]},"b":1}');

@@ -1,3 +1,4 @@
+import {sql} from 'drizzle-orm';
 import {
   boolean,
   date,
@@ -36,28 +37,36 @@ export const paymentMethods = backendSchema.table(
   table => [index('payment_method_owner_updated_at_idx').on(table.ownerId, table.updatedAt)],
 );
 
-export const preferences = backendSchema.table('preference', {
-  ownerId: varchar('owner_id')
-    .primaryKey()
-    .references(() => user.id, {onDelete: 'cascade'}),
-  onboardingCompleted: boolean('onboarding_completed').default(false).notNull(),
-  language: varchar({length: 8}).default('en_US').notNull(),
-  // The longest IANA time zone name is 32 characters (America/Argentina/ComodRivadavia), but we allow for some future-proofing with 64 characters.
-  timeZone: varchar('time_zone', {length: 64}).default('Europe/Berlin').notNull(),
-  currency: varchar({length: 3}).default('EUR').notNull(),
-  reportEnabled: boolean('report_enabled').default(false).notNull(),
-  reportOptedInAt: timestamp('report_opted_in_at', {withTimezone: true}),
-  reportOptedOutAt: timestamp('report_opted_out_at', {withTimezone: true}),
-  reportConsentVersion: varchar('report_consent_version', {length: 32}),
-  reportForceRedeliveryAt: timestamp('report_force_redelivery_at', {withTimezone: true}),
-  reportLastDeliveryAt: timestamp('report_last_delivery_at', {withTimezone: true}),
-  reportLastDeliveryStatus: varchar('report_last_delivery_status', {length: 16}),
-  createdAt: timestamp('created_at', {withTimezone: true}).defaultNow().notNull(),
-  updatedAt: timestamp('updated_at', {withTimezone: true})
-    .defaultNow()
-    .$onUpdate(() => new Date())
-    .notNull(),
-});
+export const preferences = backendSchema.table(
+  'preference',
+  {
+    ownerId: varchar('owner_id')
+      .primaryKey()
+      .references(() => user.id, {onDelete: 'cascade'}),
+    onboardingCompleted: boolean('onboarding_completed').default(false).notNull(),
+    language: varchar({length: 8}).default('en_US').notNull(),
+    // The longest IANA time zone name is 32 characters (America/Argentina/ComodRivadavia), but we allow for some future-proofing with 64 characters.
+    timeZone: varchar('time_zone', {length: 64}).default('Europe/Berlin').notNull(),
+    currency: varchar({length: 3}).default('EUR').notNull(),
+    reportEnabled: boolean('report_enabled').default(false).notNull(),
+    reportOptedInAt: timestamp('report_opted_in_at', {withTimezone: true}),
+    reportOptedOutAt: timestamp('report_opted_out_at', {withTimezone: true}),
+    reportConsentVersion: varchar('report_consent_version', {length: 32}),
+    reportForceRedeliveryAt: timestamp('report_force_redelivery_at', {withTimezone: true}),
+    reportLastDeliveryAt: timestamp('report_last_delivery_at', {withTimezone: true}),
+    reportLastDeliveryStatus: varchar('report_last_delivery_status', {length: 16}),
+    createdAt: timestamp('created_at', {withTimezone: true}).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', {withTimezone: true})
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  table => [
+    index('preference_report_enabled_owner_idx')
+      .on(table.ownerId)
+      .where(sql`${table.reportEnabled} = true`),
+  ],
+);
 
 export const reportDeliveries = backendSchema.table(
   'report_delivery',
