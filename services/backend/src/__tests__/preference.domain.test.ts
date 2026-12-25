@@ -203,8 +203,8 @@ describe('preference domain', () => {
     expect(mocks.invalidate).not.toHaveBeenCalled();
   });
 
-  it('records opt-out and cancels pending deliveries when reports are disabled', async () => {
-    mocks.rows[0] = {...current, reportEnabled: true, reportConsentVersion: '2', reportOptedInAt: new Date()};
+  it.each(['1', '2'])('records opt-out and cancels pending deliveries for consent v%s', async reportConsentVersion => {
+    mocks.rows[0] = {...current, reportEnabled: true, reportConsentVersion, reportOptedInAt: new Date()};
     const result = await preference.update('user-a', {reportEnabled: false});
 
     expect(result).toMatchObject({status: 200, data: {reportEnabled: false}});

@@ -75,23 +75,22 @@ export async function update(userId: string, input: unknown) {
     const updateData: Partial<typeof preferences.$inferInsert> = {...parsed.data, updatedAt: now};
     let disabling = false;
 
-    if (parsed.data.reportEnabled !== undefined && parsed.data.reportEnabled !== hasConsent(current)) {
-      if (parsed.data.reportEnabled) {
-        const [account] = await tx
-          .select({emailVerified: user.emailVerified})
-          .from(user)
-          .where(eq(user.id, userId))
-          .limit(1);
-        if (!account?.emailVerified) {
-          return null;
-        }
-        updateData.reportOptedInAt = now;
-        updateData.reportConsentVersion = REPORT_CONSENT_VERSION;
-      } else {
-        updateData.reportOptedOutAt = now;
-        updateData.reportForceRedeliveryAt = null;
-        disabling = true;
+    const requested = parsed.data.reportEnabled;
+    if (requested && !hasConsent(current)) {
+      const [account] = await tx
+        .select({emailVerified: user.emailVerified})
+        .from(user)
+        .where(eq(user.id, userId))
+        .limit(1);
+      if (!account?.emailVerified) {
+        return null;
       }
+      updateData.reportOptedInAt = now;
+      updateData.reportConsentVersion = REPORT_CONSENT_VERSION;
+    } else if (requested === false && current.reportEnabled) {
+      updateData.reportOptedOutAt = now;
+      updateData.reportForceRedeliveryAt = null;
+      disabling = true;
     }
 
     const [saved] = await tx.update(preferences).set(updateData).where(eq(preferences.ownerId, userId)).returning();
