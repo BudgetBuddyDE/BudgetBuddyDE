@@ -44,8 +44,8 @@ Under **Settings → Reports** / **Berichte** you can opt in to a monthly email 
 - The monthly email contains the localized workbook and no financial data in its subject or body.
 - The workbook contains the sheets `Overview` / `Übersicht`, `Transactions` / `Transaktionen`, `Recurring payments` / `Wiederkehrende Zahlungen`, `Budgets`, `Categories` / `Kategorien`, `Payment methods` / `Zahlungsmethoden`, and `Read me` / `Anleitung`.
 - Report labels, dates, and currency follow your language, time zone, and currency preferences.
-- The settings page shows the last delivery status and time. Enabling or disabling reports takes effect immediately, and disabling cancels pending deliveries.
-- Every report email includes a one-click unsubscribe link and the standard `List-Unsubscribe` headers. Unsubscribing disables reports without requiring a login.
+- The settings page shows the latest delivery status and the time of the last successful delivery. Disabling reports cancels pending deliveries. Emails already handed to the provider cannot be recalled.
+- Use **Unsubscribe** in a supported mail client to stop reports without signing in. The link in the message opens **Settings → Reports**. Treat the workbook as sensitive when forwarding or sharing email.
 - A report is sent at most once per user, month, and content version. If the data for the evaluated month changes during the month, an updated report is sent; a forced redelivery sends one additional report.
 - Attachment files and signed URLs are not included in the workbook.
 

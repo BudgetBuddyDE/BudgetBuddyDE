@@ -893,10 +893,11 @@
     "title": "Reports",
     "description": "Receive a monthly Excel report by email.",
     "label": "Email reports",
-    "consent": "I agree to receive a monthly report with an Excel workbook for the last completed calendar month. I can disable email reports at any time.",
+    "consent": "I agree to receive a monthly email with an Excel workbook containing my personal financial data for the last completed calendar month. If my data for that month changes, an updated report may be sent. I can disable email reports at any time.",
     "privacyLink": "Privacy policy",
     "verifiedEmailRequired": "Please verify your email address to enable email reports.",
     "loading": "Loading report settings...",
+    "saving": "Saving...",
     "loadError": "Could not load report settings. Please try again.",
     "saveError": "Could not update email reports. Please try again.",
     "retry": "Retry",
@@ -905,6 +906,7 @@
     "lastDelivery": "Last delivery",
     "statusSent": "Sent",
     "statusFailed": "Failed",
+    "lastSuccessfulDelivery": "Last successful delivery: {date}",
     "noDelivery": "No delivery yet."
   }
 }

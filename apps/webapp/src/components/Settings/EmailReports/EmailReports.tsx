@@ -1,6 +1,6 @@
 'use client';
 
-import {Alert, Button, Checkbox, FormControlLabel, Link, Stack, Typography} from '@mui/material';
+import {Alert, Box, Button, Checkbox, FormControlLabel, Link, Stack, Typography} from '@mui/material';
 import {useTranslations} from 'next-intl';
 import React from 'react';
 import {apiClient} from '@/apiClient';
@@ -22,116 +22,174 @@ export const EmailReports = () => {
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
+  const consentDescriptionId = React.useId();
 
   const emailVerified = sessionData?.user.emailVerified === true;
+  // Loading, saving and retrying are mutually exclusive. Invalidate stale snackbar actions on each request.
+  const revision = React.useRef(0);
+  const verified = React.useRef(emailVerified);
+  React.useEffect(() => {
+    verified.current = emailVerified;
+  }, [emailVerified]);
 
   const load = React.useCallback(async () => {
+    const request = ++revision.current;
     setLoading(true);
+    setSaving(false);
     setLoadError(null);
     try {
-      const [result, requestError] = await apiClient.backend.preference.get({cache: 'no-store'});
-      if (requestError) {
-        setLoadError(t('loadError'));
-      } else {
-        setReportEnabled(result.data.reportEnabled);
-        setLastDeliveryAt(result.data.reportLastDeliveryAt);
-        setLastDeliveryStatus(result.data.reportLastDeliveryStatus);
-      }
+      const [result, error] = await apiClient.backend.preference.get({cache: 'no-store'});
+      if (error) throw error;
+      if (request !== revision.current) return;
+      setReportEnabled(result.data.reportEnabled);
+      setLastDeliveryAt(result.data.reportLastDeliveryAt);
+      setLastDeliveryStatus(result.data.reportLastDeliveryStatus);
     } catch {
-      setLoadError(t('loadError'));
+      if (request === revision.current) setLoadError(t('loadError'));
     } finally {
-      setLoading(false);
+      if (request === revision.current) setLoading(false);
     }
   }, [t]);
 
   React.useEffect(() => {
     void load();
-  }, [load]);
+    return () => {
+      revision.current += 1;
+    };
+  }, [load, sessionData?.user.id]);
 
-  const handleToggle = React.useCallback(
-    async (nextEnabled: boolean) => {
-      if (nextEnabled && !emailVerified) return;
-      setSaving(true);
-      try {
-        const [result, requestError] = await apiClient.backend.preference.update({reportEnabled: nextEnabled});
-        if (requestError) throw requestError;
-        setReportEnabled(result.data.reportEnabled);
-        setLastDeliveryAt(result.data.reportLastDeliveryAt);
-        setLastDeliveryStatus(result.data.reportLastDeliveryStatus);
-        showSnackbar({message: nextEnabled ? t('savedEnabled') : t('savedDisabled')});
-      } catch {
-        showSnackbar({
-          message: t('saveError'),
-          action: (
-            <Button color="inherit" size="small" onClick={() => void handleToggle(nextEnabled)}>
-              {t('retry')}
-            </Button>
-          ),
-        });
-      } finally {
-        setSaving(false);
-      }
-    },
-    [emailVerified, showSnackbar, t],
-  );
+  async function handleToggle(nextEnabled: boolean) {
+    if (saving || (nextEnabled && !verified.current)) return;
+    const attempt = ++revision.current;
+    setSaving(true);
+    try {
+      const [result, error] = await apiClient.backend.preference.update({reportEnabled: nextEnabled});
+      if (error) throw error;
+      if (attempt !== revision.current) return;
+      setReportEnabled(result.data.reportEnabled);
+      setLastDeliveryAt(result.data.reportLastDeliveryAt);
+      setLastDeliveryStatus(result.data.reportLastDeliveryStatus);
+      showSnackbar({message: result.data.reportEnabled ? t('savedEnabled') : t('savedDisabled')});
+    } catch {
+      if (attempt !== revision.current) return;
+      showSnackbar({
+        message: t('saveError'),
+        action: (
+          <Button
+            color="inherit"
+            size="small"
+            onClick={() => {
+              if (attempt === revision.current) void handleToggle(nextEnabled);
+            }}
+          >
+            {t('retry')}
+          </Button>
+        ),
+      });
+    } finally {
+      if (attempt === revision.current) setSaving(false);
+    }
+  }
 
-  const formattedDeliveryAt = lastDeliveryAt
-    ? new Intl.DateTimeFormat(locale, {dateStyle: 'medium', timeStyle: 'short'}).format(new Date(lastDeliveryAt))
-    : null;
+  const formattedDeliveryAt = React.useMemo(() => {
+    if (!lastDeliveryAt) return null;
+    const date = new Date(lastDeliveryAt);
+    if (Number.isNaN(date.getTime())) return null;
+    return new Intl.DateTimeFormat(locale, {dateStyle: 'medium', timeStyle: 'short'}).format(date);
+  }, [lastDeliveryAt, locale]);
+
+  const showLoading = loading || (isSessionPending && !loadError);
+  const controlsReady = !loading && !isSessionPending && !loadError;
 
   return (
     <Card>
       <Card.Header>
-        <div>
+        <Box sx={{minWidth: 0}}>
           <Card.Title>{t('title')}</Card.Title>
           <Card.Subtitle>{t('description')}</Card.Subtitle>
-        </div>
+        </Box>
       </Card.Header>
       <Card.Body>
-        <Stack spacing={2}>
+        <Stack spacing={2} sx={{minWidth: 0}}>
           {loadError && (
             <Alert
               severity="error"
               action={
-                <Button color="inherit" size="small" onClick={() => void load()}>
+                <Button color="inherit" size="small" onClick={() => void load()} sx={{whiteSpace: 'nowrap'}}>
                   {t('retry')}
                 </Button>
               }
+              sx={{'& .MuiAlert-message': {minWidth: 0, overflowWrap: 'anywhere'}}}
             >
               {loadError}
             </Alert>
           )}
-          {!isSessionPending && !emailVerified && <Alert severity="warning">{t('verifiedEmailRequired')}</Alert>}
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={reportEnabled}
-                disabled={loading || saving || Boolean(loadError) || (!emailVerified && !reportEnabled)}
-                onChange={event => void handleToggle(event.target.checked)}
+          {!isSessionPending && !emailVerified && (
+            <Alert severity="warning" sx={{'& .MuiAlert-message': {minWidth: 0, overflowWrap: 'anywhere'}}}>
+              {t('verifiedEmailRequired')}
+            </Alert>
+          )}
+          {showLoading && (
+            <Typography role="status" variant="body2" color="text.secondary">
+              {t('loading')}
+            </Typography>
+          )}
+          {controlsReady && (
+            <>
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={reportEnabled}
+                    disabled={saving || (!emailVerified && !reportEnabled)}
+                    onChange={event => void handleToggle(event.target.checked)}
+                    slotProps={{input: {'aria-describedby': consentDescriptionId}}}
+                  />
+                }
+                label={t('label')}
               />
-            }
-            label={t('label')}
-          />
-          <Typography variant="body2" color="text.secondary">
-            {t('consent')}{' '}
-            <Link href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer">
-              {t('privacyLink')}
-            </Link>
-          </Typography>
-          {loading && <Typography role="status">{t('loading')}</Typography>}
-          <Stack spacing={0.5}>
-            <Typography variant="subtitle2">{t('lastDelivery')}</Typography>
-            {lastDeliveryStatus || lastDeliveryAt ? (
-              <Typography variant="body2">
-                {lastDeliveryStatus ? t(lastDeliveryStatus === 'sent' ? 'statusSent' : 'statusFailed') : ''}
-                {formattedDeliveryAt ? ` - ${formattedDeliveryAt}` : ''}
+              {saving && (
+                <Typography role="status" variant="body2" color="text.secondary">
+                  {t('saving')}
+                </Typography>
+              )}
+              <Typography
+                id={consentDescriptionId}
+                variant="body2"
+                color="text.secondary"
+                sx={{overflowWrap: 'anywhere'}}
+              >
+                {t('consent')}{' '}
+                <Link href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer">
+                  {t('privacyLink')}
+                </Link>
               </Typography>
-            ) : (
-              <Typography variant="body2" color="text.secondary">
-                {t('noDelivery')}
-              </Typography>
-            )}
-          </Stack>
+              <Stack spacing={0.5} sx={{minWidth: 0}}>
+                <Typography variant="subtitle2">{t('lastDelivery')}</Typography>
+                {lastDeliveryStatus || formattedDeliveryAt ? (
+                  <Stack
+                    direction={{xs: 'column', sm: 'row'}}
+                    spacing={{xs: 0.5, sm: 2}}
+                    sx={{alignItems: {xs: 'flex-start', sm: 'baseline'}, flexWrap: 'wrap'}}
+                  >
+                    {lastDeliveryStatus && (
+                      <Typography variant="body2" color={lastDeliveryStatus === 'failed' ? 'error' : 'text.primary'}>
+                        {lastDeliveryStatus === 'sent' ? t('statusSent') : t('statusFailed')}
+                      </Typography>
+                    )}
+                    {formattedDeliveryAt && (
+                      <Typography variant="body2" color="text.secondary" sx={{overflowWrap: 'anywhere'}}>
+                        {t('lastSuccessfulDelivery', {date: formattedDeliveryAt})}
+                      </Typography>
+                    )}
+                  </Stack>
+                ) : (
+                  <Typography variant="body2" color="text.secondary">
+                    {t('noDelivery')}
+                  </Typography>
+                )}
+              </Stack>
+            </>
+          )}
         </Stack>
       </Card.Body>
     </Card>
