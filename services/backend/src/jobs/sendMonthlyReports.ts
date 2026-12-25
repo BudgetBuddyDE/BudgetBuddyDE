@@ -173,10 +173,6 @@ async function deliverReport(
     return markFailed(user, claim, errorCodeFrom(error, 'WORKBOOK_GENERATION_FAILED'), clock, started, dataset);
   }
 
-  if (!(await canDeliverReport(user, claim))) {
-    return markFailed(user, claim, 'DISABLED', clock, started, dataset);
-  }
-
   const secret = config.reports.unsubscribeSecret;
   if (!secret) {
     return markFailed(user, claim, 'EMAIL_DELIVERY_FAILED', clock, started, dataset);
@@ -186,6 +182,10 @@ async function deliverReport(
   const settingsUrl = `${config.mcp.webOrigin}/settings/reports`;
   const emailContent = buildReportEmailContent(dataset, settingsUrl, unsubscribeUrl);
   const idempotencyKey = createHash('sha256').update(deliveryKey, 'utf8').digest('hex');
+
+  if (!(await canDeliverReport(user, claim))) {
+    return markFailed(user, claim, 'DISABLED', clock, started, dataset);
+  }
 
   let sendResult: Awaited<ReturnType<typeof resendManager.sendReportEmail>>;
   try {

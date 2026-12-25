@@ -169,6 +169,19 @@ describe('preference domain', () => {
     expect(mocks.invalidate).not.toHaveBeenCalled();
   });
 
+  it('requires explicit reactivation after a consent change', async () => {
+    mocks.rows[0] = {
+      ...current,
+      reportEnabled: true,
+      reportConsentVersion: '1',
+      reportOptedInAt: new Date(0),
+      emailVerified: true,
+    };
+    expect((await preference.get('user-a')).data).toMatchObject({reportEnabled: false});
+    expect((await preference.update('user-a', {reportEnabled: true})).data).toMatchObject({reportEnabled: true});
+    expect(mocks.updates[0]).toMatchObject({reportConsentVersion: '2', reportOptedInAt: expect.any(Date)});
+  });
+
   it('records consent metadata when a verified user enables reports', async () => {
     mocks.rows[0] = {...current, emailVerified: true};
     const result = await preference.update('user-a', {reportEnabled: true});
@@ -191,7 +204,7 @@ describe('preference domain', () => {
   });
 
   it('records opt-out and cancels pending deliveries when reports are disabled', async () => {
-    mocks.rows[0] = {...current, reportEnabled: true};
+    mocks.rows[0] = {...current, reportEnabled: true, reportConsentVersion: '2', reportOptedInAt: new Date()};
     const result = await preference.update('user-a', {reportEnabled: false});
 
     expect(result).toMatchObject({status: 200, data: {reportEnabled: false}});
@@ -201,7 +214,7 @@ describe('preference domain', () => {
   });
 
   it('does not change timestamps when reportEnabled keeps its current value', async () => {
-    mocks.rows[0] = {...current, reportEnabled: true};
+    mocks.rows[0] = {...current, reportEnabled: true, reportConsentVersion: '2', reportOptedInAt: new Date()};
     await preference.update('user-a', {reportEnabled: true});
 
     expect(mocks.updates).toHaveLength(1);

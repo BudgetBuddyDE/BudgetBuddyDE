@@ -37,6 +37,7 @@ describe.skipIf(!connectionString)('monthly report delivery against PostgreSQL',
     await database.insert(backend.preferences).values({
       ownerId,
       reportEnabled: true,
+      reportConsentVersion: '2',
       reportOptedInAt: now,
       reportForceRedeliveryAt: sql`'2026-12-01T01:02:03.123456Z'::timestamptz`,
     });
@@ -64,6 +65,16 @@ describe.skipIf(!connectionString)('monthly report delivery against PostgreSQL',
     const attempts = await Promise.all([store.reserveDelivery(input), store.reserveDelivery(input)]);
     expect(attempts.filter(Boolean)).toHaveLength(1);
     const first = attempts.find(Boolean)!;
+    await database
+      .update(backend.preferences)
+      .set({reportConsentVersion: '1'})
+      .where(eq(backend.preferences.ownerId, ownerId));
+    expect((await store.loadEnabledReportUsers(undefined, 100)).some(row => row.ownerId === ownerId)).toBe(false);
+    expect(await store.canDeliverReport(recipient, first)).toBe(false);
+    await database
+      .update(backend.preferences)
+      .set({reportConsentVersion: '2'})
+      .where(eq(backend.preferences.ownerId, ownerId));
     expect(await store.canDeliverReport(recipient, first)).toBe(true);
     expect(await store.canDeliverReport({...recipient, email: 'old@example.test'}, first)).toBe(false);
     const next = await store.claimDelivery(

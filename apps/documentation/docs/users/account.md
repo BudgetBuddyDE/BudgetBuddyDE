@@ -39,7 +39,7 @@ The **Delete account** button starts a verified deletion:
 
 ## Reports
 
-Under **Settings → Reports** / **Berichte** you can opt in to a monthly email report. The report covers the last completed calendar month in your profile time zone and is attached as an Excel workbook (`.xlsx`). Reports are disabled by default and require a verified email address.
+Under **Settings → Reports** / **Berichte** you can opt in to a monthly email report. The report covers the last completed calendar month in your profile time zone and is attached as an Excel workbook (`.xlsx`). Reports are disabled by default and require a verified email address. When the consent version changes, delivery pauses and the checkbox appears unchecked. Read the updated text and check the box again to resume.
 
 - The monthly email contains the localized workbook and no financial data in its subject or body.
 - The workbook contains the sheets `Overview` / `Übersicht`, `Transactions` / `Transaktionen`, `Recurring payments` / `Wiederkehrende Zahlungen`, `Budgets`, `Categories` / `Kategorien`, `Payment methods` / `Zahlungsmethoden`, and `Read me` / `Anleitung`.

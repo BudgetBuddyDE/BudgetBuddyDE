@@ -1,6 +1,7 @@
 import {user} from '@budgetbuddyde/db/auth';
 import {preferences, reportDeliveries} from '@budgetbuddyde/db/backend';
 import {and, asc, desc, eq, gt, lt, or, sql} from 'drizzle-orm';
+import {REPORT_CONSENT_VERSION} from './consent';
 import {db} from '../../db';
 import {invalidateUserCaches} from '../../middleware/cache.middleware';
 
@@ -27,7 +28,7 @@ export async function loadEnabledReportUsers(
   cursor: string | undefined,
   limit: number,
 ): Promise<IEnabledReportUser[]> {
-  const conditions = [eq(preferences.reportEnabled, true)];
+  const conditions = [eq(preferences.reportEnabled, true),eq(preferences.reportConsentVersion,REPORT_CONSENT_VERSION)];
   if (cursor !== undefined) conditions.push(gt(preferences.ownerId, cursor));
   return db
     .select({
@@ -227,6 +228,7 @@ export async function canDeliverReport(recipient: IEnabledReportUser, claim: Pic
     .where(and(
       eq(preferences.ownerId, recipient.ownerId), eq(preferences.reportEnabled, true),
       eq(preferences.reportOptedInAt, recipient.reportOptedInAt),
+      eq(preferences.reportConsentVersion,REPORT_CONSENT_VERSION),
       eq(user.emailVerified, true), eq(user.email, recipient.email),
       eq(reportDeliveries.id, claim.id), eq(reportDeliveries.attemptCount, claim.attemptCount),
       eq(reportDeliveries.status, 'pending'),

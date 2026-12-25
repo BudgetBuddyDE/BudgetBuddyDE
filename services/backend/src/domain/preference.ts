@@ -7,12 +7,14 @@ import {invalidateDomainMutation} from './cache';
 import {normalizeResponse} from './response';
 import {logger} from '../lib/logger';
 import {initializePreferences} from '../lib/preferences';
+import {REPORT_CONSENT_VERSION} from '../lib/reports/consent';
 import {ApiResponse, HTTPStatusCode} from '../models';
 
 const updateSchema = UpdatePreferencePayload;
 
-/** Consent text version stored on opt-in; increment when the wording changes. */
-export const REPORT_CONSENT_VERSION = '2';
+function hasConsent(row: typeof preferences.$inferSelect) {
+  return row.reportEnabled && row.reportConsentVersion === REPORT_CONSENT_VERSION && !!row.reportOptedInAt;
+}
 
 /** Projects a preference row onto the public API contract, excluding operator-only fields. */
 function toPublicPreference(preference: typeof preferences.$inferSelect) {
@@ -22,7 +24,7 @@ function toPublicPreference(preference: typeof preferences.$inferSelect) {
     language: preference.language,
     timeZone: preference.timeZone,
     currency: preference.currency,
-    reportEnabled: preference.reportEnabled,
+    reportEnabled: hasConsent(preference),
     reportOptedInAt: preference.reportOptedInAt,
     reportOptedOutAt: preference.reportOptedOutAt,
     reportLastDeliveryAt: preference.reportLastDeliveryAt,
@@ -73,7 +75,7 @@ export async function update(userId: string, input: unknown) {
     const updateData: Partial<typeof preferences.$inferInsert> = {...parsed.data, updatedAt: now};
     let disabling = false;
 
-    if (parsed.data.reportEnabled !== undefined && parsed.data.reportEnabled !== current.reportEnabled) {
+    if (parsed.data.reportEnabled !== undefined && parsed.data.reportEnabled !== hasConsent(current)) {
       if (parsed.data.reportEnabled) {
         const [account] = await tx
           .select({emailVerified: user.emailVerified})
