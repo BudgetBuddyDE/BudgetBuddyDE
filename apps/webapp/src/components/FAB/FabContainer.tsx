@@ -13,4 +13,5 @@ export const FabContainer = styled(Box)(({theme}) => ({
   position: 'fixed',
   bottom: '1rem',
   right: '1rem',
+  zIndex: theme.zIndex.fab,
 }));
