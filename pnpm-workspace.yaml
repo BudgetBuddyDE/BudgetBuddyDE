@@ -13,6 +13,8 @@ runtimeOnFail: ignore
 pmOnFail: ignore
 
 overrides:
+  'exceljs>unzipper': '0.12.5'
+  'exceljs>uuid': '11.1.1'
   react: 'catalog:'
   react-dom: 'catalog:'
   'waku': '1.0.0-rc.1'
