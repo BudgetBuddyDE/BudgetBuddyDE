@@ -1,6 +1,6 @@
 import {writeConsoleEvent} from './console-output';
-import {normalizeLogEvent, redactText} from './normalizer';
-import type {LogContext, LogLevel, Logger, LoggerOptions, LogSink, LogThreshold} from './types';
+import {normalizeLogEvent, restrictedMessage} from './normalizer';
+import type {LogContext, LogEvent, LogLevel, Logger, LoggerOptions, LogThreshold} from './types';
 
 const levelPriority: Record<LogLevel, number> = {
   trace: 0,
@@ -14,13 +14,11 @@ function shouldWrite(level: LogLevel, threshold: LogThreshold): boolean {
   return threshold !== 'silent' && levelPriority[level] >= levelPriority[threshold];
 }
 
-class EventLogger implements Logger {
+export class EventLogger implements Logger {
   constructor(
-    private readonly sinks: readonly LogSink[],
-    private readonly rootContext: LogContext,
-    private readonly childContext: LogContext,
     private readonly threshold: LogThreshold,
-    private readonly safeTemplates = false,
+    private readonly write: (event: LogEvent, template?: string) => void,
+    private readonly context: LogContext = {},
   ) {}
 
   trace(message: string | Error, ...args: unknown[]): void {
@@ -44,43 +42,33 @@ class EventLogger implements Logger {
   }
 
   child(context: LogContext): Logger {
-    return new EventLogger(
-      this.sinks,
-      this.rootContext,
-      {...this.childContext, ...context},
-      this.threshold,
-      this.safeTemplates,
-    );
+    return new EventLogger(this.threshold, this.write, {...this.context, ...context});
   }
 
   private log(level: LogLevel, message: string | Error, args: unknown[]): void {
     if (!shouldWrite(level, this.threshold)) return;
 
-    const event = normalizeLogEvent(level, message, args, {
-      rootContext: this.rootContext,
-      childContext: this.childContext,
-    });
-    if (this.safeTemplates) {
-      // Drop interpolated arguments. Only developer-controlled labels belong in server logs.
-      event.safeMessage = typeof message === 'string' && /^[a-zA-Z][a-zA-Z .%:()'_-]{0,150}$/.test(message);
-      if (event.safeMessage) event.message = redactText(String(message).replace(/%[sdj]/g, '[omitted]'));
+    let event: LogEvent;
+    try {
+      event = normalizeLogEvent(level, message, args, {childContext: this.context});
+    } catch {
+      // Even inspecting an unknown thrown value (e.g. a revoked proxy) can throw.
+      event = {level, message: 'Unserializable log event'};
     }
-    if (!this.sinks.length) {
-      writeConsoleEvent(globalThis.console, event);
-      return;
-    }
-    for (const sink of this.sinks) sink(event);
+    this.write(event, typeof message === 'string' ? message : undefined);
   }
 }
 
 /** Creates a logger that sends normalized events to configured sinks or the global console. */
-export function createLogger(options: LoggerOptions = {}): Logger {
+export function createLogger({sinks, context, threshold = 'trace', safeTemplates}: LoggerOptions = {}): Logger {
   return new EventLogger(
-    options.sinks ?? [],
-    options.context ?? {},
-    {},
-    options.threshold ?? 'trace',
-    options.safeTemplates,
+    threshold,
+    (event, template) => {
+      if (safeTemplates) event.message = restrictedMessage(template, event.level);
+      if (!sinks?.length) return writeConsoleEvent(globalThis.console, event);
+      for (const sink of sinks) sink(event);
+    },
+    context,
   );
 }
 
