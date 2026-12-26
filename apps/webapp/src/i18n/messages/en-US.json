@@ -529,7 +529,7 @@
   },
   "ProfileHeader": {
     "profile": "Profile",
-    "apiAndMcp": "API & MCP",
+    "apiAndMcp": "Connections",
     "reports": "Reports"
   },
   "PaymentMethodTable": {
