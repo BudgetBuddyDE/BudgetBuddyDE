@@ -2,6 +2,7 @@ import {apiKey} from '@better-auth/api-key';
 import * as authSchema from '@budgetbuddyde/db/auth';
 import {type BetterAuthOptions, betterAuth, type Logger} from 'better-auth';
 import {drizzleAdapter} from 'better-auth/adapters/drizzle';
+import {isAPIError} from 'better-auth/api';
 import {openAPI} from 'better-auth/plugins';
 import {config} from './config';
 import {db} from './db';
@@ -11,6 +12,46 @@ import {initializePreferences} from './lib/preferences';
 import {defaultScope, oauthPlugins} from './oauth/provider';
 
 const authLogger = logger.child({module: 'auth'});
+
+// Match known Better Auth diagnostics without forwarding callback URLs or identifiers.
+function authDiagnostic(message: unknown, failure?: Error) {
+  if (
+    typeof message === 'string' &&
+    /^Invalid (?:origin|callbackURL|redirectURL|errorCallbackURL|newUserCallbackURL):/.test(message)
+  )
+    return {label: 'Better Auth: Origin or redirect rejected', authReason: 'untrusted_origin'};
+  switch (message) {
+    case 'Failed to read session from database':
+    case 'FAILED_TO_GET_SESSION':
+      return {label: 'Better Auth: Session lookup failed', authReason: 'service_unavailable'};
+    case 'Failed to delete session from database':
+      return {label: 'Better Auth: Session deletion failed', authReason: 'service_unavailable'};
+    case 'Failed to create session':
+      return {label: 'Better Auth: Session creation failed', authReason: 'service_unavailable'};
+    case 'Invalid password':
+    case 'Password not found':
+    case 'User not found':
+    case 'Invalid id token':
+      return {label: 'Better Auth: Credentials rejected', authReason: 'invalid_credential'};
+    case 'INVALID_CALLBACK_REQUEST':
+    case 'State not found':
+    case 'Code not found':
+      return {label: 'Better Auth: Invalid OAuth callback', authReason: 'invalid_payload'};
+  }
+  if (failure && 'code' in failure && (failure.code === 'ECONNREFUSED' || failure.code === 'ETIMEDOUT'))
+    return {label: 'Better Auth: Dependency unavailable', authReason: 'service_unavailable'};
+  if (message === 'INTERNAL_SERVER_ERROR') return {label: 'Better Auth: Internal server error', authReason: 'unknown'};
+  return {label: 'Better Auth diagnostic', authReason: 'unknown'};
+}
+
+function logAuthDiagnostic(level: string, message: unknown, ...args: unknown[]) {
+  const severity = level === 'debug' || level === 'warn' || level === 'error' ? level : 'info';
+  const failure = [message, ...args].find(arg => arg instanceof Error);
+  const {label, authReason} = authDiagnostic(message, failure);
+  const metadata = {authStage: 'better-auth', authLevel: severity, authReason};
+  if (failure) authLogger[severity](label, failure, metadata);
+  else authLogger[severity](label, metadata);
+}
 
 const options = {
   disabledPaths: ['/token', '/oauth2/update-consent', '/oauth2/delete-consent'],
@@ -31,7 +72,7 @@ const options = {
           try {
             await initializePreferences(user.id);
           } catch (error) {
-            authLogger.error('Failed to initialize preferences for newly registered user', error, {userId: user.id});
+            authLogger.error('Failed to initialize preferences for newly registered user', error);
             // User creation may already be committed; preferences can be repaired on the next request.
           }
         },
@@ -69,13 +110,14 @@ const options = {
   logger: {
     disabled: false,
     level: mapLogLevelForBetterAuth(config.log.level),
-    log: (level, _message, ...args) => {
-      // Better Auth diagnostics can contain unstructured callback URLs and identifiers.
-      const severity = level === 'debug' || level === 'warn' || level === 'error' ? level : 'info';
-      const failure = args.find(arg => arg instanceof Error);
-      const metadata = {authStage: 'better-auth', authLevel: severity};
-      if (failure) authLogger[severity]('Better Auth diagnostic', failure, metadata);
-      else authLogger[severity]('Better Auth diagnostic', metadata);
+    log: logAuthDiagnostic,
+  },
+  onAPIError: {
+    // The default handler can also send raw API errors to Better Auth's global console logger.
+    onError(error) {
+      if (isAPIError(error) && error.statusCode < 500) return;
+      const code = isAPIError(error) ? error.body?.code : undefined;
+      logAuthDiagnostic('error', code === 'FAILED_TO_GET_SESSION' ? code : 'INTERNAL_SERVER_ERROR', error);
     },
   },
   trustedOrigins: config.auth.trustedOrigins,
@@ -105,8 +147,8 @@ const options = {
     requireEmailVerification: false,
     revokeSessionsOnPasswordReset: true,
     disableSignUp: config.auth.disableSignUp,
-    async sendResetPassword({user: {id, email, name}, url}) {
-      authLogger.info('Password reset requested', {userId: id});
+    async sendResetPassword({user: {email, name}, url}) {
+      authLogger.info('Password reset requested');
 
       const {resendManager} = await import('./lib/resend');
       const [, error] = await resendManager.sendPasswordReset(email, name, url);
@@ -123,8 +165,8 @@ const options = {
       enabled: true,
       // Do not allow users to update their email without verification to prevent account takeover by changing the email to an email they control
       updateEmailWithoutVerification: false,
-      async sendChangeEmailConfirmation({user: {id, email}, url, newEmail}, _request) {
-        authLogger.info('Change email verification requested', {userId: id});
+      async sendChangeEmailConfirmation({user: {email}, url, newEmail}, _request) {
+        authLogger.info('Change email verification requested');
         const {resendManager} = await import('./lib/resend');
         const [, error] = await resendManager.sendChangeEmailRequest(email, newEmail, url);
         if (error) {
@@ -137,8 +179,8 @@ const options = {
     },
     deleteUser: {
       enabled: true,
-      async sendDeleteAccountVerification({user: {id, email}, url}) {
-        authLogger.info('Delete account requested', {userId: id});
+      async sendDeleteAccountVerification({user: {email}, url}) {
+        authLogger.info('Delete account requested');
 
         const {resendManager} = await import('./lib/resend');
         const [, error] = await resendManager.sendAccountDeletionVerification(email, url);

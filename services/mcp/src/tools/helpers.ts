@@ -20,13 +20,16 @@ export async function callTool<T>(name: string, operation: () => Promise<TResult
       toolLogger.info('Tool completed', {tool: name});
       return {content: [{type: 'text', text: JSON.stringify(data, null, 2)}]};
     } catch (error) {
-      toolLogger.warn('Tool failed', {tool: name});
       const status =
         error instanceof BackendError
           ? error.statusCode
           : error instanceof Error && error.cause instanceof ZodError
             ? 400
             : 500;
+      toolLogger.warn('Tool failed', error instanceof Error ? error : new Error('Unknown tool error'), {
+        tool: name,
+        responseCode: status,
+      });
       return {isError: true, content: [{type: 'text', text: 'Error: ' + (STATUS_CODES[status] ?? 'Request failed')}]};
     }
   });

@@ -51,7 +51,11 @@ async function startServer() {
   await once(server, 'listening');
   if (config.rateLimit.enabled) logger.info('Rate limiting is enabled.');
   else logger.warn('Rate limiting is disabled.');
-  logger.info('MCP service is available');
+  logger.info('MCP service is available', {
+    port: config.port,
+    nodeVersion: process.version,
+    logLevel: config.log.level,
+  });
   let stopping = false;
   const stop = async (signal: NodeJS.Signals) => {
     if (stopping) return;
@@ -77,6 +81,8 @@ if (require.main === module) {
     process.exitCode = 1;
     logger.error(
       error instanceof DOMException && error.name === 'TimeoutError' ? 'MCP startup timed out' : 'MCP startup failed',
+      error instanceof Error ? error : new Error('Unknown startup error'),
+      {module: 'mcp'},
     );
     closeRedis();
     await stopTelemetry?.();

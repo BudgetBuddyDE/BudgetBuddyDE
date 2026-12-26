@@ -29,9 +29,7 @@ paymentMethodRouter.post(
     }
 
     const {source, target} = req.body;
-    logger.info(
-      `Merging payment methods for user ${userId}: source=${Array.from(source).join(', ')} -> target=${target}`,
-    );
+    logger.info('Merging payment methods', {count: source.size});
 
     if (source.has(target)) {
       ApiResponse.builder()
@@ -75,7 +73,7 @@ paymentMethodRouter.post(
         .where(and(eq(transactions.ownerId, userId), inArray(transactions.paymentMethodId, sourceArray)))
         .returning();
 
-      logger.info(`Updated ${updatedTransactions.length} transactions to point to payment method ${target}`);
+      logger.info('Updated transaction payment methods', {count: updatedTransactions.length});
 
       // Update recurring payments to point to the target payment method
       const updatedRecurringPayments = await tx
@@ -85,14 +83,14 @@ paymentMethodRouter.post(
         })
         .where(and(eq(recurringPayments.ownerId, userId), inArray(recurringPayments.paymentMethodId, sourceArray)))
         .returning();
-      logger.info(`Updated ${updatedRecurringPayments.length} recurring payments to point to payment method ${target}`);
+      logger.info('Updated recurring payment methods', {count: updatedRecurringPayments.length});
 
       // Delete source payment methods
       const deletedPaymentMethods = await tx
         .delete(paymentMethods)
         .where(and(eq(paymentMethods.ownerId, userId), inArray(paymentMethods.id, sourceArray)))
         .returning();
-      logger.info(`Deleted ${deletedPaymentMethods.length} source payment methods`);
+      logger.info('Deleted source payment methods', {count: deletedPaymentMethods.length});
     });
 
     ApiResponse.builder<{

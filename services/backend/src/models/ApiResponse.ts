@@ -144,7 +144,7 @@ export class ApiResponseBuilder<T> {
   }
 
   public fromError(error: Error): ApiResponseBuilder<T> {
-    logger.error('Request failed', error);
+    logger.error('Request failed', error, {module: 'request'});
 
     if (error instanceof NotFoundError) {
       return this.withStatus(HTTPStatusCode.NOT_FOUND).withMessage(error.message);

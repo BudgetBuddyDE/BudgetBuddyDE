@@ -95,7 +95,6 @@ describe('preference domain', () => {
     expect(mocks.inserted).toEqual([{ownerId: 'legacy-user', onboardingCompleted: true}]);
     expect(result).toMatchObject({status: 200, data: {ownerId: 'legacy-user', onboardingCompleted: true}});
     expect(mocks.warn).toHaveBeenCalledExactlyOnceWith('User preferences missing; initializing legacy defaults', {
-      userId: 'legacy-user',
       event: 'preferences.missing',
     });
     expect(result.data).toMatchObject({language: 'en_US', timeZone: 'Europe/Berlin', currency: 'EUR'});
@@ -126,7 +125,6 @@ describe('preference domain', () => {
       data: {ownerId: 'new-user', onboardingCompleted: true},
     });
     expect(mocks.warn).toHaveBeenCalledWith('User preferences missing; initializing legacy defaults', {
-      userId: 'new-user',
       event: 'preferences.missing',
     });
   });

@@ -16,7 +16,6 @@ async function getOrCreate(userId: string) {
 
   // Missing records are treated as legacy accounts, never as first-run users.
   logger.warn('User preferences missing; initializing legacy defaults', {
-    userId,
     event: 'preferences.missing',
   });
   await initializePreferences(userId, true);

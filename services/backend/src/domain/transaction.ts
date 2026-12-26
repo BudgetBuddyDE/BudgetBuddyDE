@@ -337,9 +337,8 @@ export async function getTransaction(userId: string, entityIdInput: string, incl
       .build();
   } catch (err) {
     attachmentLogger.error(
-      "Couldn't fetch attachments for transaction %s",
-      entityId,
-      err instanceof Error ? err : new Error(String(err)),
+      "Couldn't fetch transaction attachments",
+      err instanceof Error ? err : new Error('Unknown attachment error'),
     );
     // Respond with transaction data but without attachments on error
     const fallback = {...record, attachmentCount: 0, attachments: []};
@@ -375,11 +374,6 @@ export async function listTransactionAttachments(
       .withData(foundAttachments.map(a => mapAttachmentWithUrl(a)))
       .build();
   } catch (err) {
-    attachmentLogger.error(
-      "Couldn't fetch attachments for transaction %s",
-      entityIdInput,
-      err instanceof Error ? err : new Error(String(err)),
-    );
     return ApiResponse.builder()
       .fromError(err instanceof Error ? err : new Error(String(err)))
       .build();
