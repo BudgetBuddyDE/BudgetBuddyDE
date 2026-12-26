@@ -1,14 +1,38 @@
 import {UpdatePreferencePayload} from '@budgetbuddyde/api/preference';
-import {preferences} from '@budgetbuddyde/db/backend';
-import {eq} from 'drizzle-orm';
+import {user} from '@budgetbuddyde/db/auth';
+import {preferences, reportDeliveries} from '@budgetbuddyde/db/backend';
+import {and, eq} from 'drizzle-orm';
 import {db} from '../db';
 import {invalidateDomainMutation} from './cache';
 import {normalizeResponse} from './response';
 import {logger} from '../lib/logger';
 import {initializePreferences} from '../lib/preferences';
+import {REPORT_CONSENT_VERSION} from '../lib/reports/consent';
 import {ApiResponse, HTTPStatusCode} from '../models';
 
 const updateSchema = UpdatePreferencePayload;
+
+function hasConsent(row: typeof preferences.$inferSelect) {
+  return row.reportEnabled && row.reportConsentVersion === REPORT_CONSENT_VERSION && !!row.reportOptedInAt;
+}
+
+/** Projects a preference row onto the public API contract, excluding operator-only fields. */
+function toPublicPreference(preference: typeof preferences.$inferSelect) {
+  return {
+    ownerId: preference.ownerId,
+    onboardingCompleted: preference.onboardingCompleted,
+    language: preference.language,
+    timeZone: preference.timeZone,
+    currency: preference.currency,
+    reportEnabled: hasConsent(preference),
+    reportOptedInAt: preference.reportOptedInAt,
+    reportOptedOutAt: preference.reportOptedOutAt,
+    reportLastDeliveryAt: preference.reportLastDeliveryAt,
+    reportLastDeliveryStatus: preference.reportLastDeliveryStatus,
+    createdAt: preference.createdAt,
+    updatedAt: preference.updatedAt,
+  };
+}
 
 async function getOrCreate(userId: string) {
   const [current] = await db.select().from(preferences).where(eq(preferences.ownerId, userId)).limit(1);
@@ -16,7 +40,6 @@ async function getOrCreate(userId: string) {
 
   // Missing records are treated as legacy accounts, never as first-run users.
   logger.warn('User preferences missing; initializing legacy defaults', {
-    userId,
     event: 'preferences.missing',
   });
   await initializePreferences(userId, true);
@@ -28,7 +51,7 @@ async function getOrCreate(userId: string) {
 export async function get(userId: string) {
   const preference = await getOrCreate(userId);
   return normalizeResponse(
-    ApiResponse.builder().withStatus(HTTPStatusCode.OK).withData(preference).withFrom('db').build(),
+    ApiResponse.builder().withStatus(HTTPStatusCode.OK).withData(toPublicPreference(preference)).withFrom('db').build(),
   );
 }
 
@@ -45,16 +68,54 @@ export async function update(userId: string, input: unknown) {
   }
 
   await getOrCreate(userId);
-  const [updated] = await db
-    .update(preferences)
-    .set({...parsed.data, updatedAt: new Date()})
-    .where(eq(preferences.ownerId, userId))
-    .returning();
+  const updated = await db.transaction(async tx => {
+    const [current] = await tx.select().from(preferences).where(eq(preferences.ownerId, userId)).limit(1).for('update');
+    if (!current) throw new Error('Missing preference');
+    const now = new Date();
+    const updateData: Partial<typeof preferences.$inferInsert> = {...parsed.data, updatedAt: now};
+    let disabling = false;
 
-  if (!updated) throw new Error('Unable to update user preferences');
+    const requested = parsed.data.reportEnabled;
+    if (requested && !hasConsent(current)) {
+      const [account] = await tx
+        .select({emailVerified: user.emailVerified})
+        .from(user)
+        .where(eq(user.id, userId))
+        .limit(1);
+      if (!account?.emailVerified) {
+        return null;
+      }
+      updateData.reportOptedInAt = now;
+      updateData.reportConsentVersion = REPORT_CONSENT_VERSION;
+    } else if (requested === false && current.reportEnabled) {
+      updateData.reportOptedOutAt = now;
+      updateData.reportForceRedeliveryAt = null;
+      disabling = true;
+    }
 
+    const [saved] = await tx.update(preferences).set(updateData).where(eq(preferences.ownerId, userId)).returning();
+
+    if (!saved) throw new Error('Unable to update user preferences');
+
+    if (disabling) {
+      await tx
+        .update(reportDeliveries)
+        .set({status: 'failed', errorCode: 'disabled', updatedAt: now})
+        .where(and(eq(reportDeliveries.ownerId, userId), eq(reportDeliveries.status, 'pending')));
+    }
+
+    return saved;
+  });
+  if (!updated)
+    return normalizeResponse(
+      ApiResponse.builder()
+        .withStatus(HTTPStatusCode.BAD_REQUEST)
+        .withMessage('A verified email address is required to enable email reports')
+        .withData([{path: ['reportEnabled'], message: 'Email address must be verified'}])
+        .build(),
+    );
   await invalidateDomainMutation(userId, '/api/preference');
   return normalizeResponse(
-    ApiResponse.builder().withStatus(HTTPStatusCode.OK).withData(updated).withFrom('db').build(),
+    ApiResponse.builder().withStatus(HTTPStatusCode.OK).withData(toPublicPreference(updated)).withFrom('db').build(),
   );
 }

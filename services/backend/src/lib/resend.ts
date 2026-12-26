@@ -1,4 +1,5 @@
 import {type CreateEmailResponseSuccess, Resend} from 'resend';
+import {REPORT_WORKBOOK_MIME} from './reports/email';
 import {config} from '../config';
 import type {ServiceResponse} from '../types/ServiceResponse';
 
@@ -88,6 +89,47 @@ class ResendManager {
         If you did not request account deletion, you can safely ignore this email.</p>
       `,
     });
+
+    if (error) {
+      return [null, error];
+    }
+
+    return [data, null];
+  }
+
+  public async sendReportEmail(
+    to: string,
+    content: {
+      subject: string;
+      html: string;
+      text: string;
+      filename: string;
+      attachment: Buffer;
+      unsubscribeUrl: string;
+    },
+    idempotencyKey: string,
+  ): Promise<ServiceResponse<CreateEmailResponseSuccess>> {
+    const {data, error} = await this.resend.emails.send(
+      {
+        from: config.reports.from,
+        to: [to],
+        subject: content.subject,
+        html: content.html,
+        text: content.text,
+        headers: {
+          'List-Unsubscribe': `<${content.unsubscribeUrl}>`,
+          'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+        },
+        attachments: [
+          {
+            filename: content.filename,
+            content: content.attachment,
+            contentType: REPORT_WORKBOOK_MIME,
+          },
+        ],
+      },
+      {idempotencyKey},
+    );
 
     if (error) {
       return [null, error];

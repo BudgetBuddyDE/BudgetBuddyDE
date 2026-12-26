@@ -24,6 +24,13 @@ const current = {
   language: 'en_US',
   timeZone: 'Europe/Berlin',
   currency: 'EUR',
+  reportEnabled: false,
+  reportOptedInAt: null,
+  reportOptedOutAt: null,
+  reportConsentVersion: null,
+  reportForceRedeliveryAt: null,
+  reportLastDeliveryAt: null,
+  reportLastDeliveryStatus: null,
   createdAt: new Date('2026-01-01T00:00:00.000Z'),
   updatedAt: new Date('2026-01-01T00:00:00.000Z'),
 };
@@ -44,7 +51,7 @@ describe('preference domain', () => {
             where: (predicate: Parameters<PgDialect['sqlToQuery']>[0]) => {
               const ownerId = new PgDialect().sqlToQuery(predicate).params[0];
               const rows = mocks.rows.filter(row => row.ownerId === ownerId);
-              return {limit: async () => rows};
+              return {limit: () => Object.assign(Promise.resolve(rows), {for: async () => rows})};
             },
           }),
         }) as never,
@@ -83,7 +90,10 @@ describe('preference domain', () => {
 
   it('reads only the authenticated user preference', async () => {
     mocks.rows.unshift({...current, ownerId: 'other-user', language: 'de_DE'});
-    expect(await preference.get('user-a')).toMatchObject({status: 200, data: {ownerId: 'user-a'}});
+    const result = await preference.get('user-a');
+    expect(result).toMatchObject({status: 200, data: {ownerId: 'user-a'}});
+    expect(result.data).not.toHaveProperty('reportForceRedeliveryAt');
+    expect(result.data).not.toHaveProperty('reportConsentVersion');
     expect(mocks.warn).not.toHaveBeenCalled();
     expect(mocks.inserted).toHaveLength(0);
   });
@@ -95,7 +105,6 @@ describe('preference domain', () => {
     expect(mocks.inserted).toEqual([{ownerId: 'legacy-user', onboardingCompleted: true}]);
     expect(result).toMatchObject({status: 200, data: {ownerId: 'legacy-user', onboardingCompleted: true}});
     expect(mocks.warn).toHaveBeenCalledExactlyOnceWith('User preferences missing; initializing legacy defaults', {
-      userId: 'legacy-user',
       event: 'preferences.missing',
     });
     expect(result.data).toMatchObject({language: 'en_US', timeZone: 'Europe/Berlin', currency: 'EUR'});
@@ -126,7 +135,6 @@ describe('preference domain', () => {
       data: {ownerId: 'new-user', onboardingCompleted: true},
     });
     expect(mocks.warn).toHaveBeenCalledWith('User preferences missing; initializing legacy defaults', {
-      userId: 'new-user',
       event: 'preferences.missing',
     });
   });
@@ -159,5 +167,58 @@ describe('preference domain', () => {
     expect((await preference.update('user-a', {ownerId: 'user-b', onboardingCompleted: true})).status).toBe(400);
     expect(mocks.updates).toHaveLength(0);
     expect(mocks.invalidate).not.toHaveBeenCalled();
+  });
+
+  it('requires explicit reactivation after a consent change', async () => {
+    mocks.rows[0] = {
+      ...current,
+      reportEnabled: true,
+      reportConsentVersion: '1',
+      reportOptedInAt: new Date(0),
+      emailVerified: true,
+    };
+    expect((await preference.get('user-a')).data).toMatchObject({reportEnabled: false});
+    expect((await preference.update('user-a', {reportEnabled: true})).data).toMatchObject({reportEnabled: true});
+    expect(mocks.updates[0]).toMatchObject({reportConsentVersion: '2', reportOptedInAt: expect.any(Date)});
+  });
+
+  it('records consent metadata when a verified user enables reports', async () => {
+    mocks.rows[0] = {...current, emailVerified: true};
+    const result = await preference.update('user-a', {reportEnabled: true});
+
+    expect(result).toMatchObject({status: 200, data: {reportEnabled: true}});
+    expect(mocks.updates[0]).toMatchObject({reportEnabled: true, reportConsentVersion: '2'});
+    expect(mocks.updates[0].reportOptedInAt).toBeInstanceOf(Date);
+    expect(mocks.invalidate).toHaveBeenCalledExactlyOnceWith('user-a', '/api/preference');
+  });
+
+  it('rejects enabling reports when the email is not verified', async () => {
+    const result = await preference.update('user-a', {reportEnabled: true});
+
+    expect(result).toMatchObject({
+      status: 400,
+      message: 'A verified email address is required to enable email reports',
+    });
+    expect(mocks.updates).toHaveLength(0);
+    expect(mocks.invalidate).not.toHaveBeenCalled();
+  });
+
+  it.each(['1', '2'])('records opt-out and cancels pending deliveries for consent v%s', async reportConsentVersion => {
+    mocks.rows[0] = {...current, reportEnabled: true, reportConsentVersion, reportOptedInAt: new Date()};
+    const result = await preference.update('user-a', {reportEnabled: false});
+
+    expect(result).toMatchObject({status: 200, data: {reportEnabled: false}});
+    expect(mocks.updates[0]).toMatchObject({reportEnabled: false, reportForceRedeliveryAt: null});
+    expect(mocks.updates[0].reportOptedOutAt).toBeInstanceOf(Date);
+    expect(mocks.updates[1]).toMatchObject({status: 'failed', errorCode: 'disabled'});
+  });
+
+  it('does not change timestamps when reportEnabled keeps its current value', async () => {
+    mocks.rows[0] = {...current, reportEnabled: true, reportConsentVersion: '2', reportOptedInAt: new Date()};
+    await preference.update('user-a', {reportEnabled: true});
+
+    expect(mocks.updates).toHaveLength(1);
+    expect(mocks.updates[0]).not.toHaveProperty('reportOptedInAt');
+    expect(mocks.updates[0]).toMatchObject({reportEnabled: true});
   });
 });

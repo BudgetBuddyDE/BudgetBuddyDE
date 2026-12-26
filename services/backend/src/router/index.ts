@@ -6,4 +6,5 @@ export {insightsRouter as InsightsRouter} from './insights.router';
 export {paymentMethodRouter as PaymentMethodRouter} from './paymentMethod.router';
 export {preferenceRouter as PreferenceRouter} from './preference.router';
 export {recurringPaymentRouter as RecurringPaymentRouter} from './recurringPayment.router';
+export {reportRouter as ReportRouter} from './report.router';
 export {transactionRouter as TransactionRouter} from './transaction.router';

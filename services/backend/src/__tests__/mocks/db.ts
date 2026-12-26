@@ -17,7 +17,9 @@ export const dbQuery: QueryRegistry = {
   categories: createRelation(),
   paymentMethods: createRelation(),
   preferences: createRelation(),
+  recurringPaymentExecutions: createRelation(),
   recurringPayments: createRelation(),
+  reportDeliveries: createRelation(),
   transactions: createRelation(),
 };
 

@@ -18,7 +18,19 @@ const mocks = vi.hoisted(() => ({
       rateLimit: {enabled: false, keyPrefix: 'auth:', options: {limit: 500, windowMs: 300000}},
       exportRateLimit: {enabled: false, keyPrefix: 'auth-export:', options: {limit: 2, windowMs: 900000}},
     },
-    jobs: {recurringPayments: {name: 'payments', schedule: '30 1 * * *', timezone: 'Europe/Berlin'}},
+    email: {resendApiKey: 're_unit_test'},
+    reports: {
+      enabled: false,
+      unsubscribeRateLimit: {
+        enabled: false,
+        keyPrefix: 'report-unsubscribe:',
+        options: {limit: 30, windowMs: 900000, statusCode: 429},
+      },
+    },
+    jobs: {
+      recurringPayments: {name: 'payments', schedule: '30 1 * * *', timezone: 'Europe/Berlin'},
+      reportEmails: {name: 'reports', schedule: '0 2 * * *', timezone: 'Europe/Berlin'},
+    },
   },
   getSession: vi.fn(),
   checkConnection: vi.fn(),
@@ -37,6 +49,7 @@ const mocks = vi.hoisted(() => ({
   schedule: vi.fn(),
   stop: vi.fn(),
   recurring: vi.fn(),
+  reports: vi.fn(),
   logger: {info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn()},
 }));
 vi.mock('./config', () => ({config: mocks.config}));
@@ -54,6 +67,7 @@ vi.mock('./lib/logger', () => ({
 }));
 vi.mock('./lib/s3', () => ({destroyS3Client: mocks.destroyS3}));
 vi.mock('./jobs/processRecurringPayments', () => ({processRecurringPayments: mocks.recurring}));
+vi.mock('./jobs/sendMonthlyReports', () => ({processMonthlyReports: mocks.reports}));
 vi.mock('node-cron', () => ({default: {schedule: mocks.schedule}}));
 vi.mock('./middleware/cache.middleware', () => ({cacheResponse: mocks.cache, invalidateCache: mocks.invalidate}));
 vi.mock('express-rate-limit', () => ({default: mocks.rateLimit, ipKeyGenerator: (ip: string) => `ip:${ip}`}));
@@ -87,6 +101,7 @@ vi.mock('./router', async () => {
       'PaymentMethod',
       'Preference',
       'RecurringPayment',
+      'Report',
       'Transaction',
     ].map(name => [`${name}Router`, router]),
   );
@@ -99,6 +114,9 @@ beforeEach(() => {
   mocks.config.redis.url = undefined;
   mocks.config.auth.redis.url = undefined;
   mocks.config.auth.rateLimit.enabled = false;
+  mocks.config.reports.enabled = false;
+  mocks.config.reports.unsubscribeRateLimit.enabled = false;
+  mocks.reports.mockReset().mockResolvedValue(undefined);
   mocks.config.auth.exportRateLimit.enabled = false;
   mocks.config.rateLimit.enabled = false;
   mocks.redis.status = mocks.authRedis.status = 'ready';
@@ -159,6 +177,16 @@ describe('backend app composition', () => {
     expect(mocks.exportHandler).toHaveBeenCalledOnce();
     expect(mocks.authHandler).not.toHaveBeenCalled();
     expect(mocks.getSession).not.toHaveBeenCalled();
+    expect(mocks.invalidate).not.toHaveBeenCalled();
+  });
+
+  it('mounts the public report unsubscribe router before domain authentication and cache', async () => {
+    mocks.getSession.mockResolvedValue(null);
+    const res = await request('/api/report');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ok: true});
+    expect(mocks.getSession).not.toHaveBeenCalled();
+    expect(mocks.cache).not.toHaveBeenCalled();
     expect(mocks.invalidate).not.toHaveBeenCalled();
   });
 
@@ -268,6 +296,29 @@ describe('backend app composition', () => {
   });
 });
 
+describe('report unsubscribe rate limiting', () => {
+  it('uses a production memory limiter without Redis and Redis storage when available', async () => {
+    mocks.config.rateLimit.enabled = false;
+    mocks.config.reports.unsubscribeRateLimit.enabled = true;
+    createApp();
+    const memoryOptions = mocks.rateLimit.mock.calls.map(([option]) => option).find(option => option.limit === 30);
+    expect(memoryOptions).toBeDefined();
+    expect(memoryOptions.store).toBeUndefined();
+    expect(memoryOptions.limit).toBe(30);
+    expect(memoryOptions.keyGenerator({ip: '127.0.0.1'})).toBe('ip:127.0.0.1');
+    const res = {status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis(), end: vi.fn()};
+    memoryOptions.handler({}, res);
+    expect(res.status).toHaveBeenCalledWith(429);
+
+    mocks.rateLimit.mockClear();
+    mocks.stores.length = 0;
+    mocks.config.redis.url = 'redis://domain';
+    createApp();
+    const redisOptions = mocks.rateLimit.mock.calls.map(([option]) => option).find(option => option.limit === 30);
+    expect(redisOptions.store.options.prefix).toBe('report-unsubscribe:');
+  });
+});
+
 describe('backend startup and shutdown', () => {
   it.each(['SIGINT', 'SIGTERM'] as const)('starts cron and cleans every resource on %s', async signal => {
     const listeners = new Map<string, (...args: any[]) => unknown>();
@@ -294,5 +345,76 @@ describe('backend startup and shutdown', () => {
     expect(mocks.closeRedis).toHaveBeenCalledOnce();
     expect(mocks.destroyS3).toHaveBeenCalledOnce();
     expect(server.listening).toBe(false);
+  });
+
+  it('schedules report emails only when the operational switch is enabled', async () => {
+    mocks.config.reports.enabled = true;
+    const server = startServer();
+    await new Promise<void>(resolve => server.once('listening', resolve));
+    expect(mocks.schedule).toHaveBeenCalledWith('0 2 * * *', expect.any(Function), {
+      name: 'reports',
+      timezone: 'Europe/Berlin',
+    });
+    const reportSchedule = mocks.schedule.mock.calls.find(call => call[2]?.name === 'reports');
+    expect(reportSchedule).toBeDefined();
+    (reportSchedule![1] as () => void)();
+    await vi.waitFor(() => expect(mocks.reports).toHaveBeenCalledOnce());
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  });
+
+  it('drains the active report job before shutting down resources', async () => {
+    const listeners = new Map<string, (...args: any[]) => unknown>();
+    const once = process.once.bind(process);
+    vi.spyOn(process, 'once').mockImplementation(((event: string, handler: (...args: any[]) => void) => {
+      if (event === 'SIGINT' || event === 'SIGTERM') {
+        listeners.set(event, handler);
+        return process;
+      }
+      return once(event as never, handler);
+    }) as typeof process.once);
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    let finishJob: (() => void) | undefined;
+    mocks.config.reports.enabled = true;
+    mocks.reports.mockReturnValueOnce(
+      new Promise<void>(resolve => {
+        finishJob = resolve;
+      }),
+    );
+    const server = startServer();
+    await new Promise<void>(resolve => server.once('listening', resolve));
+    const reportSchedule = mocks.schedule.mock.calls.find(call => call[2]?.name === 'reports');
+    (reportSchedule![1] as () => void)();
+    await vi.waitFor(() => expect(mocks.reports).toHaveBeenCalledOnce());
+    listeners.get('SIGTERM')!('SIGTERM');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(mocks.end).not.toHaveBeenCalled();
+    finishJob?.();
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(0));
+    expect(mocks.end).toHaveBeenCalledOnce();
+  });
+
+  it('skips overlapping report runs and starts a new run after completion', async () => {
+    mocks.config.reports.enabled = true;
+    let resolveJob: (() => void) | undefined;
+    const pendingJob = new Promise<void>(resolve => {
+      resolveJob = resolve;
+    });
+    mocks.reports.mockReturnValueOnce(pendingJob);
+    const server = startServer();
+    await new Promise<void>(resolve => server.once('listening', resolve));
+    const reportSchedule = mocks.schedule.mock.calls.find(call => call[2]?.name === 'reports');
+    const run = reportSchedule![1] as () => void;
+    run();
+    run();
+    await vi.waitFor(() => expect(mocks.reports).toHaveBeenCalledOnce());
+    expect(mocks.logger.warn).toHaveBeenCalledWith(
+      'Skipping monthly report job; previous run is still active',
+      expect.objectContaining({status: 'skipped'}),
+    );
+    resolveJob?.();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    run();
+    await vi.waitFor(() => expect(mocks.reports).toHaveBeenCalledTimes(2));
+    await new Promise<void>(resolve => server.close(() => resolve()));
   });
 });

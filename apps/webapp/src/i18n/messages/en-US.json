@@ -529,7 +529,8 @@
   },
   "ProfileHeader": {
     "profile": "Profile",
-    "apiAndMcp": "API & MCP"
+    "apiAndMcp": "Connections",
+    "reports": "Reports"
   },
   "PaymentMethodTable": {
     "batchName": "Name",
@@ -887,5 +888,25 @@
     "basic": "Basic",
     "loggedOut": "You have been logged out.",
     "logoutFailed": "Logout failed. Please try again."
+  },
+  "Reports": {
+    "title": "Reports",
+    "description": "Receive a monthly Excel report by email.",
+    "label": "Email reports",
+    "consent": "I agree to receive a monthly email with an Excel workbook containing my personal financial data for the last completed calendar month. If my data for that month changes, an updated report may be sent. I can disable email reports at any time.",
+    "privacyLink": "Privacy policy",
+    "verifiedEmailRequired": "Please verify your email address to enable email reports.",
+    "loading": "Loading report settings...",
+    "saving": "Saving...",
+    "loadError": "Could not load report settings. Please try again.",
+    "saveError": "Could not update email reports. Please try again.",
+    "retry": "Retry",
+    "savedEnabled": "Email reports enabled.",
+    "savedDisabled": "Email reports disabled.",
+    "lastDelivery": "Last delivery",
+    "statusSent": "Sent",
+    "statusFailed": "Failed",
+    "lastSuccessfulDelivery": "Last successful delivery: {date}",
+    "noDelivery": "No delivery yet."
   }
 }

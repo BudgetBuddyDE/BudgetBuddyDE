@@ -1,6 +1,6 @@
 'use client';
 
-import {SettingsRounded, VpnKeyRounded} from '@mui/icons-material';
+import {MailRounded, SettingsRounded, VpnKeyRounded} from '@mui/icons-material';
 import {Box, Stack, Tab, Tabs, Typography} from '@mui/material';
 import {usePathname, useRouter} from 'next/navigation';
 import {useTranslations} from 'next-intl';
@@ -9,6 +9,7 @@ import {Avatar} from '../Avatar';
 
 const TABS = [
   {label: 'profile', icon: <SettingsRounded />, path: '/settings/profile'},
+  {label: 'reports', icon: <MailRounded />, path: '/settings/reports'},
   {label: 'apiAndMcp', icon: <VpnKeyRounded />, path: '/settings/api'},
 ];
 

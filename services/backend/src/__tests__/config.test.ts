@@ -62,6 +62,27 @@ describe('AppConfig', () => {
     expect(config.port).toBe(9010);
     expect(config.timezone).toBe('UTC');
     expect(config.jobs.recurringPayments.timezone).toBe('UTC');
+    expect(config.jobs.reportEmails.timezone).toBe('UTC');
+    expect(config.jobs.reportEmails.schedule).toBe('0 2 * * *');
+    expect(config.reports).toMatchObject({
+      enabled: false,
+      from: 'Acme <onboarding@resend.dev>',
+      maxTransactions: 10_000,
+      maxExecutions: 10_000,
+      maxWorkbookBytes: 10 * 1024 * 1024,
+      userBatchSize: 25,
+      dataConcurrency: 4,
+      workbookConcurrency: 2,
+      deliveryConcurrency: 4,
+      leaseTimeoutMinutes: 15,
+      workerPoolSize: 2,
+      workerQueueSize: 8,
+      unsubscribeRateLimit: {
+        enabled: false,
+        keyPrefix: 'rate-limit:@budgetbuddyde/backend:report-unsubscribe:',
+        options: expect.objectContaining({limit: 30, windowMs: 15 * 60 * 1000, statusCode: 429}),
+      },
+    });
     expect(config.auth.baseUrl).toBe('http://localhost:9010');
     expect(config.auth.redis).toEqual({url: undefined, database: 0});
     expect(config.auth.trustedOrigins).toEqual(['http://localhost:3000']);
@@ -132,6 +153,69 @@ describe('AppConfig', () => {
 
   it('rejects blank required environment values', () => {
     expect(() => createConfig({DATABASE_URL: '  '})).toThrow(EnvironmentNotSetError);
+  });
+
+  it('parses report email configuration and validates limits', () => {
+    const secret = 'dedicated-report-test-secret-0123456789';
+    expect(() => createConfig({AUTH_SECRET: secret, REPORT_UNSUBSCRIBE_SECRET: secret})).toThrow('dedicated secret');
+    expect(() =>
+      createConfig({
+        NODE_ENV: 'production',
+        BASE_URL: 'http://api.example.org',
+        TRUSTED_ORIGINS: 'https://app.example.org',
+        REPORT_EMAILS_ENABLED: 'true',
+        REPORT_UNSUBSCRIBE_SECRET: secret,
+      }),
+    ).toThrow('HTTPS');
+    const config = createConfig({
+      REPORT_EMAILS_ENABLED: 'true',
+      REPORT_UNSUBSCRIBE_SECRET: 'unsubscribe-secret-unit-test-0123456789',
+      REPORT_EMAIL_FROM: 'Reports <reports@example.test>',
+      REPORT_MAX_TRANSACTIONS: '20',
+      REPORT_MAX_EXECUTIONS: '30',
+      REPORT_MAX_WORKBOOK_BYTES: '4096',
+      REPORT_USER_BATCH_SIZE: '5',
+      REPORT_DATA_CONCURRENCY: '6',
+      REPORT_WORKBOOK_CONCURRENCY: '7',
+      REPORT_DELIVERY_CONCURRENCY: '8',
+      REPORT_LEASE_TIMEOUT_MINUTES: '9',
+      REPORT_WORKER_POOL_SIZE: '3',
+      REPORT_WORKER_QUEUE_SIZE: '4',
+    });
+    expect(config.reports).toEqual({
+      enabled: true,
+      from: 'Reports <reports@example.test>',
+      unsubscribeSecret: 'unsubscribe-secret-unit-test-0123456789',
+      maxTransactions: 20,
+      maxExecutions: 30,
+      maxWorkbookBytes: 4096,
+      userBatchSize: 5,
+      dataConcurrency: 6,
+      workbookConcurrency: 7,
+      deliveryConcurrency: 8,
+      leaseTimeoutMinutes: 9,
+      workerPoolSize: 3,
+      workerQueueSize: 4,
+      unsubscribeRateLimit: {
+        enabled: false,
+        keyPrefix: 'rate-limit:@budgetbuddyde/backend:report-unsubscribe:',
+        options: expect.objectContaining({limit: 30, windowMs: 15 * 60 * 1000, statusCode: 429}),
+      },
+    });
+    expect(() => createConfig({REPORT_EMAILS_ENABLED: 'true'})).toThrow(EnvironmentNotSetError);
+    expect(() => createConfig({REPORT_UNSUBSCRIBE_SECRET: 'too-short'})).toThrow('32 printable ASCII');
+    expect(() => createConfig({REPORT_UNSUBSCRIBE_SECRET: 'replace-with-a-dedicated-random-secret-123'})).toThrow(
+      'example placeholder',
+    );
+    expect(() => createConfig({REPORT_MAX_TRANSACTIONS: '0'})).toThrow('positive integer');
+    expect(() => createConfig({REPORT_MAX_TRANSACTIONS: 'abc'})).toThrow('positive integer');
+    const production = createConfig({
+      NODE_ENV: 'production',
+      BASE_URL: 'https://api.example.test',
+      TRUSTED_ORIGINS: 'https://app.example.test',
+    });
+    expect(production.reports.from).toBe('Reports <reports@mail.budget-buddy.de>');
+    expect(production.reports.unsubscribeRateLimit.enabled).toBe(true);
   });
 });
 

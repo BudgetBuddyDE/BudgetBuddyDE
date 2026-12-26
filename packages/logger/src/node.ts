@@ -104,8 +104,26 @@ const numericFields = new Set([
   'missingScopeCount',
   'upstreamStatus',
   'delegationTtlSeconds',
+  'transactionCount',
+  'executionCount',
+  'budgetCount',
+  'attemptCount',
+  'processed',
+  'sent',
+  'skippedUnchanged',
+  'skippedDuplicate',
+  'failed',
 ]);
-const stringFields = new Set(['module', 'middleware', 'method', 'tool']);
+const stringFields = new Set([
+  'module',
+  'middleware',
+  'method',
+  'tool',
+  'deliveryId',
+  'periodKey',
+  'status',
+  'errorCode',
+]);
 export function createServiceLogger(
   service: {service: string; runtime: string; version: string},
   threshold: LogThreshold = getLogLevel(process.env.LOG_LEVEL),

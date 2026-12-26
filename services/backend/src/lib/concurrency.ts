@@ -33,3 +33,23 @@ export async function mapWithConcurrencySettled<T, R>(
     }
   });
 }
+
+/** Creates a reusable limiter that runs at most `limit` async tasks concurrently. */
+export function createLimiter(limit: number): <T>(task: () => Promise<T>) => Promise<T> {
+  const max = Math.max(1, limit);
+  let active = 0;
+  const queue: Array<() => void> = [];
+  const next = () => {
+    active -= 1;
+    queue.shift()?.();
+  };
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (active >= max) await new Promise<void>(resolve => queue.push(resolve));
+    active += 1;
+    try {
+      return await task();
+    } finally {
+      next();
+    }
+  };
+}

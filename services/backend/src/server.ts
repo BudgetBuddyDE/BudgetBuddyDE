@@ -14,7 +14,9 @@ import {config} from './config';
 import {checkConnection, pool} from './db';
 import {closeRedis, getAuthRedisClient, getRedisClient} from './db/redis';
 import {processRecurringPayments} from './jobs/processRecurringPayments';
+import {processMonthlyReports} from './jobs/sendMonthlyReports';
 import {logger} from './lib/logger';
+import {closeReportWorkbookPool} from './lib/reports/workbookPool';
 import {destroyS3Client} from './lib/s3';
 import {cacheResponse, handleError, invalidateCache, logRequest, servedBy, setRequestContext} from './middleware';
 import {ApiResponse, HTTPStatusCode} from './models';
@@ -30,6 +32,7 @@ import {
   PaymentMethodRouter,
   PreferenceRouter,
   RecurringPaymentRouter,
+  ReportRouter,
   TransactionRouter,
 } from './router';
 
@@ -147,6 +150,35 @@ export function createApp(): Express {
     logger.info('Rate limiting is enabled.');
   } else logger.warn('Rate limiting is disabled. Make sure to enable it in production to prevent abuse.');
 
+  const reportUnsubscribeLimit = config.reports?.unsubscribeRateLimit;
+  if (reportUnsubscribeLimit?.enabled) {
+    app.use(
+      '/api/report/unsubscribe',
+      rateLimit({
+        ...reportUnsubscribeLimit.options,
+        keyGenerator: req => ipKeyGenerator(req.ip ?? 'unknown'),
+        ...(config.redis.url
+          ? {
+              store: new RedisStore({
+                prefix: reportUnsubscribeLimit.keyPrefix,
+                // biome-ignore lint/suspicious/noExplicitAny: ioredis returns unknown, rate-limit-redis expects RedisReply
+                sendCommand: (...args: string[]) => getRedisClient().call(...(args as [string, ...string[]])) as any,
+              }),
+            }
+          : {}),
+        handler: (_req, res) => {
+          ApiResponse.expressBuilder(res)
+            .withStatus(HTTPStatusCode.TOO_MANY_REQUESTS)
+            .withMessage('Too many unsubscribe requests. Please try again later.')
+            .buildAndSend();
+        },
+      }),
+    );
+  }
+
+  // Public one-click unsubscribe route stays outside domain authentication and response caching.
+  app.use('/api/report', ReportRouter);
+
   app.head('/health', (_req, res) => {
     res.status(HTTPStatusCode.OK).end();
   });
@@ -199,14 +231,37 @@ export function createApp(): Express {
   return app;
 }
 
-let scheduledJob: ReturnType<typeof cron.schedule> | undefined;
+const scheduledJobs: Array<ReturnType<typeof cron.schedule>> = [];
+let activeReportJob: Promise<void> | undefined;
+
+function runReportJob(): void {
+  if (activeReportJob) {
+    logger.warn('Skipping monthly report job; previous run is still active', {
+      job: config.jobs.reportEmails?.name,
+      status: 'skipped',
+    });
+    return;
+  }
+  activeReportJob = Promise.resolve()
+    .then(async () => {
+      await processMonthlyReports();
+    })
+    .catch(() => {
+      logger.error('Monthly report job failed', {status: 'failed', errorCode: 'JOB_FAILED'});
+    })
+    .finally(() => {
+      activeReportJob = undefined;
+    });
+}
 
 async function stopServer(server: Server, signal: NodeJS.Signals): Promise<void> {
   logger.info('Received %s, shutting down gracefully', signal);
-  scheduledJob?.stop();
+  for (const job of scheduledJobs.splice(0)) job.stop();
+  const pendingReportJob = activeReportJob;
   const closed = new Promise<void>(resolve => server.close(() => resolve()));
   await closed;
-  await Promise.allSettled([pool.end(), closeRedis()]);
+  if (pendingReportJob) await pendingReportJob;
+  await Promise.allSettled([pool.end(), closeRedis(), closeReportWorkbookPool()]);
   destroyS3Client();
   logger.info('Shutdown complete');
   await stopTelemetry?.();
@@ -229,10 +284,12 @@ export function startServer(): Server {
     logger.info('%s is available under http://localhost:%d', config.service, config.port, {...options});
 
     const recurringPaymentsJob = config.jobs.recurringPayments;
-    scheduledJob = cron.schedule(recurringPaymentsJob.schedule, processRecurringPayments, {
-      name: recurringPaymentsJob.name,
-      timezone: recurringPaymentsJob.timezone,
-    });
+    scheduledJobs.push(
+      cron.schedule(recurringPaymentsJob.schedule, processRecurringPayments, {
+        name: recurringPaymentsJob.name,
+        timezone: recurringPaymentsJob.timezone,
+      }),
+    );
     logger.info(
       'Scheduled job "%s" with schedule "%s" (%s timezone)',
       recurringPaymentsJob.name,
@@ -244,6 +301,27 @@ export function startServer(): Server {
         timezone: recurringPaymentsJob.timezone,
       },
     );
+
+    if (config.reports?.enabled && config.jobs.reportEmails) {
+      const reportEmailsJob = config.jobs.reportEmails;
+      scheduledJobs.push(
+        cron.schedule(reportEmailsJob.schedule, runReportJob, {
+          name: reportEmailsJob.name,
+          timezone: reportEmailsJob.timezone,
+        }),
+      );
+      logger.info(
+        'Scheduled job "%s" with schedule "%s" (%s timezone)',
+        reportEmailsJob.name,
+        reportEmailsJob.schedule,
+        reportEmailsJob.timezone,
+        {
+          job: reportEmailsJob.name,
+          schedule: reportEmailsJob.schedule,
+          timezone: reportEmailsJob.timezone,
+        },
+      );
+    }
   });
 
   const shutdown = (signal: NodeJS.Signals) => {
