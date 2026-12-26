@@ -104,4 +104,19 @@ describe('safe auth log fields', () => {
     expect(records[0]).not.toHaveProperty('amount');
     vi.restoreAllMocks();
   });
+
+  it('sanitizes the error message and forwards the upstream status', () => {
+    const records = capture();
+    const logger = createServiceLogger({service: 'test', version: '1', runtime: 'production'}, 'debug');
+    logger.warn('Report delivery failed', {
+      errorCode: 'EMAIL_DELIVERY_FAILED',
+      errorMessage: 'Invalid from address\nContact ada@example.com\t' + 'x'.repeat(400),
+      upstreamStatus: 403,
+    });
+    expect(records[0]).toMatchObject({errorCode: 'EMAIL_DELIVERY_FAILED', upstreamStatus: 403});
+    expect(records[0]?.errorMessage).toMatch(/^Invalid from address Contact \[REDACTED_EMAIL\] x+\.\.\.$/);
+    expect(String(records[0]?.errorMessage)).toHaveLength(300);
+    expect(records[0]?.errorMessage).not.toContain('ada@example.com');
+    vi.restoreAllMocks();
+  });
 });

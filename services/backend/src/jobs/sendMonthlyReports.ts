@@ -42,8 +42,46 @@ interface IClaimIdentity {
   attemptCount: number;
 }
 
+interface IFailureDetails {
+  errorMessage?: string;
+  upstreamStatus?: number;
+}
+
 function errorCodeFrom(error: unknown, fallback: TReportErrorCode): TReportErrorCode {
   return error instanceof ReportError ? error.code : fallback;
+}
+
+function sanitizeErrorMessage(error: unknown): string | undefined {
+  const message =
+    typeof error === 'string'
+      ? error
+      : error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
+        ? error.message
+        : undefined;
+  if (!message) return undefined;
+  const sanitized = message
+    .replace(/\s+/g, ' ')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[REDACTED_EMAIL]')
+    .replace(/\b(?:re|sk|pk)_[A-Za-z0-9_-]{8,}\b/g, '[REDACTED]')
+    .trim();
+  return sanitized ? sanitized.slice(0, 300) : undefined;
+}
+
+function upstreamStatusFrom(error: unknown): number | undefined {
+  if (!error || typeof error !== 'object' || !('statusCode' in error)) return undefined;
+  const statusCode = error.statusCode;
+  return typeof statusCode === 'number' && Number.isInteger(statusCode) && statusCode >= 100 && statusCode <= 599
+    ? statusCode
+    : undefined;
+}
+
+function failureDetailsFrom(error: unknown): IFailureDetails {
+  const errorMessage = sanitizeErrorMessage(error);
+  const upstreamStatus = upstreamStatusFrom(error);
+  return {
+    ...(errorMessage ? {errorMessage} : {}),
+    ...(upstreamStatus !== undefined ? {upstreamStatus} : {}),
+  };
 }
 
 async function markFailed(
@@ -53,6 +91,7 @@ async function markFailed(
   clock: () => Date,
   started: number,
   dataset: IReportDataset | undefined,
+  failure: IFailureDetails = {},
 ): Promise<'failed' | 'skipped_duplicate'> {
   const now = clock();
   const updated = await markDeliveryFailed(delivery.id, delivery.attemptCount, errorCode, now);
@@ -70,6 +109,8 @@ async function markFailed(
     periodKey: user.period.key,
     status: 'failed',
     errorCode,
+    ...(failure.errorMessage ? {errorMessage: failure.errorMessage} : {}),
+    ...(failure.upstreamStatus !== undefined ? {upstreamStatus: failure.upstreamStatus} : {}),
     transactionCount: dataset?.overview.transactionCount,
     executionCount: dataset?.overview.executionCount,
     durationMs: Math.round(performance.now() - started),
@@ -151,7 +192,15 @@ async function deliverReport(
   try {
     assertDatasetWithinLimits(dataset, config.reports);
   } catch (error) {
-    return markFailed(user, claim, errorCodeFrom(error, 'WORKBOOK_GENERATION_FAILED'), clock, started, dataset);
+    return markFailed(
+      user,
+      claim,
+      errorCodeFrom(error, 'WORKBOOK_GENERATION_FAILED'),
+      clock,
+      started,
+      dataset,
+      failureDetailsFrom(error),
+    );
   }
 
   if (!(await canDeliverReport(user, claim))) {
@@ -170,12 +219,22 @@ async function deliverReport(
       }),
     );
   } catch (error) {
-    return markFailed(user, claim, errorCodeFrom(error, 'WORKBOOK_GENERATION_FAILED'), clock, started, dataset);
+    return markFailed(
+      user,
+      claim,
+      errorCodeFrom(error, 'WORKBOOK_GENERATION_FAILED'),
+      clock,
+      started,
+      dataset,
+      failureDetailsFrom(error),
+    );
   }
 
   const secret = config.reports.unsubscribeSecret;
   if (!secret) {
-    return markFailed(user, claim, 'EMAIL_DELIVERY_FAILED', clock, started, dataset);
+    return markFailed(user, claim, 'EMAIL_DELIVERY_FAILED', clock, started, dataset, {
+      errorMessage: 'REPORT_UNSUBSCRIBE_SECRET is not configured',
+    });
   }
   const token = createUnsubscribeToken(user.ownerId, secret, clock());
   const unsubscribeUrl = `${config.auth.baseUrl}/api/report/unsubscribe?token=${encodeURIComponent(token)}`;
@@ -194,8 +253,8 @@ async function deliverReport(
       {...emailContent, attachment: workbook},
       idempotencyKey,
     );
-  } catch {
-    return markFailed(user, claim, 'EMAIL_DELIVERY_FAILED', clock, started, dataset);
+  } catch (error) {
+    return markFailed(user, claim, 'EMAIL_DELIVERY_FAILED', clock, started, dataset, failureDetailsFrom(error));
   }
 
   const [result, error] = sendResult;
@@ -205,19 +264,20 @@ async function deliverReport(
       (('name' in error && error.name === 'rate_limit_exceeded') ||
         ('statusCode' in error && error.statusCode === 429));
     const errorCode: TReportErrorCode = rateLimited ? 'RATE_LIMITED' : 'EMAIL_DELIVERY_FAILED';
-    return markFailed(user, claim, errorCode, clock, started, dataset);
+    return markFailed(user, claim, errorCode, clock, started, dataset, failureDetailsFrom(error));
   }
 
   // Resend accepted the email. Never downgrade the delivery to failed due to later bookkeeping errors.
   let recorded: boolean;
   try {
     recorded = await markDeliverySent(claim.id, claim.attemptCount, result.id, clock());
-  } catch {
+  } catch (error) {
     logger.error('Report delivery bookkeeping failed', {
       deliveryId: claim.id,
       periodKey: user.period.key,
       status: 'failed',
       errorCode: 'BOOKKEEPING_FAILED',
+      ...failureDetailsFrom(error),
     });
     return 'failed';
   }
@@ -232,23 +292,25 @@ async function deliverReport(
 
   try {
     await recordPreferenceDelivery(user.ownerId, 'sent', clock());
-  } catch {
+  } catch (error) {
     logger.error('Report preference update failed', {
       deliveryId: claim.id,
       periodKey: user.period.key,
       status: 'sent',
       errorCode: 'BOOKKEEPING_FAILED',
+      ...failureDetailsFrom(error),
     });
   }
   if (forced) {
     try {
       await clearForceRedelivery(user.ownerId, forceAt, clock());
-    } catch {
+    } catch (error) {
       logger.error('Report force flag update failed', {
         deliveryId: claim.id,
         periodKey: user.period.key,
         status: 'sent',
         errorCode: 'BOOKKEEPING_FAILED',
+        ...failureDetailsFrom(error),
       });
     }
   }
@@ -332,6 +394,7 @@ async function processReports(now: Date, clock: () => Date): Promise<IReportJobS
     logger.error('Error processing monthly reports', {
       status: 'failed',
       errorCode: error instanceof ReportError ? error.code : 'JOB_FAILED',
+      ...failureDetailsFrom(error),
     });
   }
 

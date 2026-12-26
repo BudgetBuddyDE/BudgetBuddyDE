@@ -284,6 +284,13 @@ describe('processMonthlyReports', () => {
     mocks.config.reports.unsubscribeSecret = undefined;
     expect(await processMonthlyReports(now, () => now)).toMatchObject({failed: 1});
     expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 1, 'EMAIL_DELIVERY_FAILED', now);
+    expect(mocks.logger.warn).toHaveBeenCalledWith(
+      'Report delivery failed',
+      expect.objectContaining({
+        errorCode: 'EMAIL_DELIVERY_FAILED',
+        errorMessage: 'REPORT_UNSUBSCRIBE_SECRET is not configured',
+      }),
+    );
     expect(mocks.sendReportEmail).not.toHaveBeenCalled();
   });
 
@@ -301,14 +308,37 @@ describe('processMonthlyReports', () => {
     expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 1, 'RATE_LIMITED', now);
 
     mocks.markDeliveryFailed.mockClear();
-    mocks.sendReportEmail.mockResolvedValueOnce([null, {name: 'validation_error'}]);
+    mocks.sendReportEmail.mockResolvedValueOnce([
+      null,
+      {
+        name: 'validation_error',
+        message: 'Invalid `to` address. Contact ada@example.com.',
+        statusCode: 403,
+      },
+    ]);
     await processMonthlyReports(now, () => now);
     expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 1, 'EMAIL_DELIVERY_FAILED', now);
+    expect(mocks.logger.warn).toHaveBeenCalledWith(
+      'Report delivery failed',
+      expect.objectContaining({
+        errorCode: 'EMAIL_DELIVERY_FAILED',
+        errorMessage: 'Invalid `to` address. Contact [REDACTED_EMAIL].',
+        upstreamStatus: 403,
+      }),
+    );
 
     mocks.markDeliveryFailed.mockClear();
-    mocks.sendReportEmail.mockRejectedValueOnce(new Error('network'));
+    mocks.sendReportEmail.mockRejectedValueOnce(
+      new Error('network failure for ada@example.com using re_1234567890abcd'),
+    );
     await processMonthlyReports(now, () => now);
     expect(mocks.markDeliveryFailed).toHaveBeenCalledWith('delivery-1', 1, 'EMAIL_DELIVERY_FAILED', now);
+    const failureLog = mocks.logger.warn.mock.calls.at(-1)?.[1];
+    expect(failureLog).toMatchObject({
+      errorCode: 'EMAIL_DELIVERY_FAILED',
+      errorMessage: 'network failure for [REDACTED_EMAIL] using [REDACTED]',
+    });
+    expect(failureLog).not.toHaveProperty('upstreamStatus');
   });
 
   it('skips unverified users and periods ending before the latest opt-in', async () => {
@@ -420,6 +450,7 @@ describe('processMonthlyReports', () => {
     expect(mocks.logger.error).toHaveBeenCalledWith('Error processing monthly reports', {
       status: 'failed',
       errorCode: 'JOB_FAILED',
+      errorMessage: 'database unavailable',
     });
   });
 });

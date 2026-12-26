@@ -113,7 +113,7 @@ The backend schedules a daily report job (`0 2 * * *` in `config.timezone`) when
 - Delivery rows are reserved with short atomic `INSERT ... ON CONFLICT DO NOTHING` statements and `UPDATE ... RETURNING` claims, without holding a database transaction during workbook generation or email delivery. Failed rows and `pending` rows older than the lease timeout (default 15 minutes) can be reclaimed. Multiple backend instances are supported without a distributed lock.
 - CPU-heavy Excel workbook generation runs in `exceljs` inside a reusable, bounded `worker_threads` pool. Reports are limited to 10,000 transactions, 10,000 execution rows, and a 10 MB workbook; exceeding a limit marks the delivery failed without sending a partial workbook.
 - Emails go through Resend with the workbook attachment, a deterministic idempotency key derived from the delivery key, and `List-Unsubscribe` / `List-Unsubscribe-Post` headers. The signed unsubscribe token uses `REPORT_UNSUBSCRIBE_SECRET`, has no short expiry, and is handled by `POST /api/report/unsubscribe` outside domain authentication. `GET` redirects to the report settings.
-- Logs include delivery ID, owner pseudonym, period key, status, duration, row counts, and sanitized error codes only. They never contain amounts, receivers, information text, email addresses, raw user IDs, or the workbook.
+- Logs include delivery ID, owner pseudonym, period key, status, duration, row counts, and sanitized error codes. Failures also log a sanitized error message and the upstream status code when available; email addresses and credentials are redacted before logging. Logs never contain amounts, receivers, information text, raw user IDs, or the workbook.
 
 ## Next steps
 
