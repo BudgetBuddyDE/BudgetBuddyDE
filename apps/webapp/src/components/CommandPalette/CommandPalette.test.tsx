@@ -1,6 +1,6 @@
 import React from 'react';
 import {describe, expect, it, vi} from 'vite-plus/test';
-import {fireEvent, render, screen, waitFor} from '@/test/testing-library';
+import {act, fireEvent, render, screen, waitFor} from '@/test/testing-library';
 import {CommandPalette} from './CommandPalette';
 import {type Command, CommandPaletteProvider, useCommandPalette} from './CommandPaletteContext';
 
@@ -125,5 +125,26 @@ describe('CommandPalette', () => {
     expect(screen.getByText('Edit...')).toBeInTheDocument();
     fireEvent.keyDown(window, {key: 'Escape'});
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+  it.each(['result', 'error'])('ignores a stale resolver %s', async outcome => {
+    const first = Promise.withResolvers<Command[]>();
+    const resolve = vi.fn((query: string) =>
+      query === 'old'
+        ? first.promise
+        : Promise.resolve(query ? [{id: 'current', label: 'New match', onSelect: vi.fn()}] : []),
+    );
+    renderPalette([{id: 'edit-target', label: 'Edit Target...', resolve}]);
+    fireEvent.click(await screen.findByText('Edit Target...'));
+    const input = await screen.findByPlaceholderText('Search edit target...');
+    fireEvent.change(input, {target: {value: 'old'}});
+    await waitFor(() => expect(resolve).toHaveBeenCalledWith('old'));
+    fireEvent.change(input, {target: {value: 'new'}});
+    await screen.findByText('New match');
+    await act(async () => {
+      if (outcome === 'error') first.reject(new Error('late'));
+      else first.resolve([{id: 'old', label: 'Old match', onSelect: vi.fn()}]);
+    });
+    expect(screen.getByText('New match')).toBeInTheDocument();
+    expect(screen.queryByText('Old match')).not.toBeInTheDocument();
   });
 });

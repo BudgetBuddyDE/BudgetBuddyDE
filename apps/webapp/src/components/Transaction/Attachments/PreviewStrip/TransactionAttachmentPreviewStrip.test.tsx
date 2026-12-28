@@ -1,6 +1,6 @@
 import type {TAttachmentWithUrl} from '@budgetbuddyde/api/attachment';
-import {render, screen} from '@testing-library/react';
-import {describe, expect, it} from 'vite-plus/test';
+import {render, screen, fireEvent} from '@testing-library/react';
+import {describe, expect, it, vi} from 'vite-plus/test';
 import {TransactionAttachmentPreviewStrip} from './TransactionAttachmentPreviewStrip';
 
 function makeAttachment(id: string): TAttachmentWithUrl {
@@ -17,18 +17,26 @@ function makeAttachment(id: string): TAttachmentWithUrl {
 }
 
 describe('TransactionAttachmentPreviewStrip', () => {
-  it.skip('renders up to two thumbnails and the remaining count', () => {
+  it('reserves one slot for overflow and opens attachments without activating the row', () => {
+    const row = vi.fn();
+    const open = vi.fn();
     render(
-      <TransactionAttachmentPreviewStrip
-        attachmentCount={4}
-        previewLimit={2}
-        attachments={[makeAttachment('one'), makeAttachment('two'), makeAttachment('three')]}
-      />,
+      <div onClick={row}>
+        <TransactionAttachmentPreviewStrip
+          onClick={open}
+          attachmentCount={4}
+          previewLimit={2}
+          attachments={[makeAttachment('one'), makeAttachment('two'), makeAttachment('three')]}
+        />
+      </div>,
     );
 
     expect(screen.getByText('+3')).toBeInTheDocument();
     expect(screen.getByAltText('file-one.png')).toBeInTheDocument();
-    expect(screen.getByAltText('file-two.png')).toBeInTheDocument();
+    expect(screen.queryByAltText('file-two.png')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', {name: 'Open 4 transaction attachments'}));
+    expect(open).toHaveBeenCalledOnce();
+    expect(row).not.toHaveBeenCalled();
     expect(screen.queryByAltText('file-three.png')).not.toBeInTheDocument();
   });
 

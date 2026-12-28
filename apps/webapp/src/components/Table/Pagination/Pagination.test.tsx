@@ -4,13 +4,6 @@ import {fireEvent, render, screen} from '@/test/testing-library';
 import {Pagination} from './Pagination';
 
 describe('Pagination', () => {
-  it('renders without crashing', () => {
-    const {container} = render(
-      <Pagination count={100} page={0} rowsPerPage={10} onPageChange={vi.fn()} onRowsPerPageChange={vi.fn()} />,
-    );
-    expect(container).not.toBeEmptyDOMElement();
-  });
-
   it('displays the total count', () => {
     render(<Pagination count={250} page={0} rowsPerPage={10} onPageChange={vi.fn()} onRowsPerPageChange={vi.fn()} />);
     expect(screen.getByText(/250/)).toBeInTheDocument();

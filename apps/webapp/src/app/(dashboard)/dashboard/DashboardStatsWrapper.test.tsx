@@ -1,16 +1,16 @@
 import {afterEach, describe, expect, it, vi} from 'vite-plus/test';
+import {apiClient} from '@/test/mocks/apiClient';
 import {cleanup, render, screen} from '@/test/testing-library';
 import {DashboardStatsWrapper} from './DashboardStatsWrapper';
 
-const {getTranslations, getLocale, preferenceGet} = vi.hoisted(() => ({
+const {getTranslations, getLocale} = vi.hoisted(() => ({
   getTranslations: vi.fn(),
   getLocale: vi.fn(),
-  preferenceGet: vi.fn(),
 }));
+const preferenceGet = apiClient.backend.preference.get;
 
 vi.mock('next-intl/server', () => ({getTranslations, getLocale}));
 vi.mock('next/headers', () => ({headers: vi.fn()}));
-vi.mock('@/apiClient', () => ({apiClient: {backend: {preference: {get: preferenceGet}}}}));
 
 afterEach(() => cleanup());
 

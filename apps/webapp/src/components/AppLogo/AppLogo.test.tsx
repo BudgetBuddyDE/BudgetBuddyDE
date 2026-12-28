@@ -14,11 +14,6 @@ describe('AppLogo', () => {
     expect(screen.getByAltText('BudgetBuddy Logo')).toHaveAttribute('src', '/mobile-logo-light.svg');
   });
 
-  it('renders without crashing when no props are provided', () => {
-    const {container} = render(<AppLogo />);
-    expect(container).not.toBeEmptyDOMElement();
-  });
-
   it('forwards additional image props', () => {
     render(<AppLogo data-testid="app-logo" />);
     expect(screen.getByTestId('app-logo')).toBeInTheDocument();

@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import {cleanup} from '@testing-library/react';
 import React from 'react';
 import {vi} from 'vite-plus/test';
+import {resetApiClientMock} from './test/mocks/apiClient';
 import {resetAuthClientMock} from './test/mocks/authClient';
 import {resetChartsMock} from './test/mocks/charts';
 import {resetDateRangePickerMock} from './test/mocks/dateRangePicker';
@@ -37,6 +38,7 @@ afterEach(() => {
   // Reset after each file's own hooks so test-specific configuration can never
   // be overwritten before a test runs.
   resetNavigationMock();
+  resetApiClientMock();
   resetAuthClientMock();
   resetChartsMock();
   resetDateRangePickerMock();
@@ -84,6 +86,7 @@ vi.mock('next/link', () => ({
 }));
 
 vi.mock('next/navigation', async () => await import('./test/mocks/navigation'));
+vi.mock('@/apiClient', async () => await import('./test/mocks/apiClient'));
 vi.mock('@/authClient', async () => await import('./test/mocks/authClient'));
 vi.mock('@/components/Form/DateRangePicker', async () => await import('./test/mocks/dateRangePicker'));
 vi.mock('@budgetbuddyde/charts', async importOriginal => {

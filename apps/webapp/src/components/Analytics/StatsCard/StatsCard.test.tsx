@@ -40,11 +40,6 @@ describe('StatsCard', () => {
     expect(screen.getByTestId('AddRoundedIcon')).toBeInTheDocument();
   });
 
-  it('renders without crashing when no icon is provided', () => {
-    const {container} = render(<StatsCard label="Test" value="0" />);
-    expect(container).not.toBeEmptyDOMElement();
-  });
-
   it('renders numeric label', () => {
     render(<StatsCard label={42} value="€0.00" />);
     expect(screen.getByText('42')).toBeInTheDocument();

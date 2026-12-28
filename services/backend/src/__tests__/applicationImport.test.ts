@@ -166,4 +166,71 @@ describe('application import commit', () => {
       ApplicationImportFormatError,
     );
   });
+  it.each(['preview', 'commit'] as const)('checks ownership and category links in a mixed %s', async mode => {
+    const [fresh, owned, foreign, external, unknown, valid, invalid, missing] = Array.from(
+      {length: 8},
+      (_, index) => '0199d24e-aa34-7f5a-8a9f-5c1bcd4b9e5' + index,
+    );
+    const categories = [fresh, fresh, owned, foreign].map(id => ({
+      id,
+      name: 'Category',
+      description: null,
+      ownerId: 'untrusted',
+    }));
+    const budgets = [
+      [valid, [fresh, owned, external]],
+      [invalid, [foreign]],
+      [missing, [unknown]],
+    ].map(([id, categoryIds]) => ({id, categoryIds, type: 'e', name: 'Budget', budget: 50}));
+    const files = Object.entries({categories, budgets});
+    const resources = files.map(([resource, rows]) => ({resource, file: resource + '.json', rowCount: rows.length}));
+    const archive = await createZipArchive([
+      ...files.map(([resource, rows]) => ({name: resource + '.json', content: Buffer.from(JSON.stringify(rows))})),
+      {
+        name: 'manifest.json',
+        content: Buffer.from(
+          JSON.stringify({
+            archiveFormat: 'zip',
+            attachmentsIncluded: false,
+            format: 'json',
+            schemaVersion: 1,
+            resources,
+          }),
+        ),
+      },
+    ]);
+    db.query.categories.findMany
+      .mockResolvedValueOnce([
+        {id: owned, ownerId: 'me'},
+        {id: foreign, ownerId: 'other'},
+      ])
+      .mockResolvedValueOnce([
+        {id: external, ownerId: 'me'},
+        {id: foreign, ownerId: 'other'},
+      ]);
+    const values = vi.fn().mockResolvedValue(undefined);
+    if (mode === 'commit')
+      transaction.mockImplementationOnce(async (callback: (tx: unknown) => Promise<void>) =>
+        callback({insert: () => ({values})}),
+      );
+    const result = await importApplicationArchive(archive, 'me', mode);
+    expect(result.summary).toEqual({received: 7, created: 2, failed: 4, skipped: 1});
+    expect(result.resources.categories.failed.map(row => row.code)).toEqual(['duplicate', 'conflict']);
+    expect(result.resources.categories.skipped).toMatchObject([{sourceId: owned}]);
+    expect(result.resources.budgets.failed).toMatchObject([
+      {sourceId: invalid, code: 'reference'},
+      {sourceId: missing, code: 'reference'},
+    ]);
+    if (mode === 'preview') {
+      expect(transaction).not.toHaveBeenCalled();
+      expect(values).not.toHaveBeenCalled();
+    } else {
+      expect(transaction).toHaveBeenCalledOnce();
+      expect(values.mock.calls).toMatchObject([
+        [[{id: fresh, ownerId: 'me'}]],
+        [[{id: valid, ownerId: 'me'}]],
+        [[fresh, owned, external].map(categoryId => ({budgetId: valid, categoryId}))],
+      ]);
+    }
+  });
 });
