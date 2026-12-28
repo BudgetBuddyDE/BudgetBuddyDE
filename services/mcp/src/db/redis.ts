@@ -13,7 +13,7 @@ export function getRedisClient() {
       maxRetriesPerRequest: 1,
       enableOfflineQueue: false,
     });
-    redis.on('error', () => redisLogger.error('MCP Redis unavailable'));
+    redis.on('error', error => redisLogger.error('MCP Redis unavailable', error));
   }
   return redis;
 }

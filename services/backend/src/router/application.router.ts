@@ -108,7 +108,9 @@ applicationRouter.post('/import', importUpload.single('archive'), async (req, re
       ApiResponse.builder().withStatus(HTTPStatusCode.BAD_REQUEST).withMessage(error.message).buildAndSend(res);
       return;
     }
-    logger.error('Application import failed', error instanceof Error ? error : new Error(String(error)), {userId});
+    logger.error('Application import failed', error instanceof Error ? error : new Error('Unknown import error'), {
+      module: 'application',
+    });
     ApiResponse.builder()
       .withStatus(HTTPStatusCode.INTERNAL_SERVER_ERROR)
       .withMessage('The import could not be completed')
@@ -308,7 +310,11 @@ applicationRouter.get('/export', validateRequest({query: applicationExportQueryS
         ApiResponse.builder().withStatus(HTTPStatusCode.PAYLOAD_TOO_LARGE).withMessage(error.message).buildAndSend(res);
         return;
       }
-      logger.error('Unable to read attachment objects for application export', {userId});
+      logger.error(
+        'Unable to read attachment objects for application export',
+        error instanceof Error ? error : new Error('Unknown export error'),
+        {module: 'application'},
+      );
       ApiResponse.builder()
         .withStatus(HTTPStatusCode.INTERNAL_SERVER_ERROR)
         .withMessage('Unable to export attachments')

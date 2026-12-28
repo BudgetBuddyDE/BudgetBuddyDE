@@ -31,7 +31,7 @@ it('logs internal errors but returns only a safe error response', () => {
   const res = response();
   const error = new Error('secret credentials');
   handleError(error, {} as Request, res, vi.fn() as NextFunction);
-  expect(log.error).toHaveBeenCalledWith('Error occurred: %s', 'Error', error);
+  expect(log.error).toHaveBeenCalledWith('Unhandled request error', error);
   expect(res.status).toHaveBeenCalledWith(500);
   expect(res.json).toHaveBeenCalledWith(expect.objectContaining({message: 'Internal Server Error'}));
   expect(JSON.stringify(vi.mocked(res.json).mock.calls)).not.toContain('secret credentials');
@@ -73,4 +73,15 @@ it('generates a request ID and tolerates an unauthenticated request without orig
   res.emit('finish');
   expect(res.setHeader).toHaveBeenCalledWith('X-Request-Id', expect.stringMatching(/^[a-f0-9-]{36}$/));
   expect(log.debug).toHaveBeenCalledWith(expect.any(String), expect.not.objectContaining({userId: expect.anything()}));
+});
+
+it.each([
+  ['/api/transaction/PRIVATE?token=PRIVATE', '/:id', '/api/transaction/:id'],
+  ['/api/auth/callback/PRIVATE?code=PRIVATE', '/api/auth/{*splat}', '/api/auth'],
+])('uses a route template for %s', (originalUrl, path, route) => {
+  const res = response();
+  logRequest({headers: {}, method: 'GET', originalUrl, route: {path}} as Request, res, vi.fn());
+  res.emit('finish');
+  expect(log.debug).toHaveBeenCalledWith('Request completed', expect.objectContaining({route}));
+  expect(JSON.stringify(log.debug.mock.calls)).not.toContain('PRIVATE');
 });

@@ -4,10 +4,15 @@ export type LogThreshold = LogLevel | 'silent';
 
 export type LogContext = Record<string, unknown>;
 
+export interface LogError extends Error {
+  code?: string;
+  cause?: unknown;
+}
+
 export interface LogEvent {
   level: LogLevel;
   message: string;
-  error?: Error;
+  error?: LogError;
   [key: string]: unknown;
 }
 
