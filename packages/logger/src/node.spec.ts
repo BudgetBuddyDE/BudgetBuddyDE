@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {stripVTControlCharacters} from 'node:util';
 import {logs} from '@opentelemetry/api';
 import {afterEach, describe, expect, it, vi} from 'vite-plus/test';
 import {createServiceLogger, pseudonym} from './node';
@@ -44,7 +45,7 @@ describe('service outputs', () => {
       });
     logger.error('Request failed', Object.assign(new Error('PRIVATE'), {body: 'PRIVATE', type: 'entity.parse.failed'}));
     logger.debug('Options %o', {active: true, nested: {token: 'PRIVATE', transaction: {name: 'PRIVATE'}}});
-    const stdout = chunks.join('');
+    const stdout = stripVTControlCharacters(chunks.join(''));
     expect(stdout).toContain('Error handling /error route: Error: demo');
     expect(stdout).toContain('node.spec.ts:');
     expect(stdout).toContain('Connection refused');
