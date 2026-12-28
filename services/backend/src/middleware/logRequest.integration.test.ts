@@ -1,6 +1,7 @@
 import {once} from 'node:events';
 import fs from 'node:fs';
 import type {AddressInfo} from 'node:net';
+import {stripVTControlCharacters} from 'node:util';
 import express from 'express';
 import {afterEach, expect, it, vi} from 'vite-plus/test';
 import {logRequest} from './logRequest.middleware';
@@ -14,7 +15,7 @@ afterEach(() => vi.restoreAllMocks());
 it('correlates concurrent /error diagnostics and completed HTTP responses without exposing request data', async () => {
   const chunks: string[] = [];
   vi.spyOn(fs, 'writeSync').mockImplementation((_fd, chunk) => {
-    chunks.push(String(chunk));
+    chunks.push(stripVTControlCharacters(String(chunk)));
     return chunk.length;
   });
   const app = express();
