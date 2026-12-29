@@ -22,6 +22,8 @@ const {chain} = vi.hoisted(() => ({
     limit: vi.fn(),
     groupBy: vi.fn(),
     orderBy: vi.fn(),
+    for: vi.fn(),
+    innerJoin: vi.fn(),
     leftJoin: vi.fn(),
   },
 }));
@@ -151,6 +153,7 @@ for (const entity of entities) {
       expect(sql.params).toContain(ID);
     });
     it.each(['PUT', 'DELETE'] as const)('returns 404 for missing %s targets', async method => {
+      chain.for.mockResolvedValueOnce([]);
       mocks.chain.returning.mockResolvedValueOnce([]);
       const response = await requestRouter(entity.router, OWNER, `/${ID}`, {
         method,
@@ -159,6 +162,9 @@ for (const entity of entities) {
       expect(response.status).toBe(404);
     });
     it('deletes only an owned record', async () => {
+      chain.for.mockResolvedValueOnce([{id: ID}]).mockResolvedValueOnce([]);
+      chain.innerJoin.mockReturnThis();
+      chain.orderBy.mockReturnThis();
       expect((await requestRouter(entity.router, OWNER, `/${ID}`, {method: 'DELETE'})).status).toBe(200);
       const sql = new PgDialect().sqlToQuery(mocks.chain.where.mock.calls[0][0]);
       expect(sql.params).toEqual([OWNER, ID]);

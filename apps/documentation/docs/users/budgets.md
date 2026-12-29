@@ -1,26 +1,26 @@
 ---
 title: Budgets
-description: Set monthly income and expense goals across categories.
+description: Track monthly net spending across categories.
 icon: Target
 ---
 
-Budgets are monthly goals. Each budget pairs a target amount with one or more categories and a type, so BudgetBuddy can compare your recorded transactions against it.
+Budgets are monthly goals. Each budget pairs a target amount with a category selection and a type, so BudgetBuddy can compare your recorded transactions against it.
 
 ## Create a budget
 
 Open the **Budget** page in the dashboard and create an entry with:
 
-| Field       | Description                                                                                                      |
-| ----------- | ---------------------------------------------------------------------------------------------------------------- |
-| Name        | Required, up to 32 characters.                                                                                   |
-| Type        | **Expense** tracks money you want to spend at most; **Income** tracks money you want to earn.                    |
-| Amount      | The target for one month.                                                                                        |
-| Categories  | One or more categories whose transactions count towards this budget. A category can be part of multiple budgets. |
-| Description | Optional free-text note.                                                                                         |
+| Field       | Description                                                                                                                     |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Name        | Required, up to 32 characters.                                                                                                  |
+| Type        | **Include** counts the selected categories. **Exclude** counts all other categories.                                            |
+| Amount      | The target for one month.                                                                                                       |
+| Categories  | An empty exclusion list counts all categories. An empty inclusion list counts none. A category can be part of multiple budgets. |
+| Description | Optional free-text note.                                                                                                        |
 
 ## How budgets are evaluated
 
-BudgetBuddy evaluates budgets for the current calendar month in the instance timezone. Progress is the net spending in the applicable categories: expenses increase it and positive transactions reduce it. The displayed progress does not go below zero.
+BudgetBuddy evaluates budgets for the current calendar month in the instance timezone. Progress shows net spending in the applicable categories. Expenses increase it and positive transactions reduce it. The displayed progress does not go below zero.
 
 - Transactions dated within the current month are included, including future-dated transactions.
 - Active recurring payments count with every occurrence between today and the end of the month.

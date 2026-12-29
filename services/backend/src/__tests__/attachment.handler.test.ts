@@ -559,6 +559,7 @@ suite('TransactionAttachmentHandler.findTransactionAttachmentsByOwner', () => {
       from: vi.fn().mockReturnThis(),
       innerJoin: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
+      orderBy: vi.fn().mockReturnThis(),
       offset: vi.fn().mockReturnThis(),
       limit: vi.fn().mockResolvedValue([]),
     };
@@ -580,6 +581,7 @@ suite('TransactionAttachmentHandler.findTransactionAttachmentsByOwner', () => {
       from: vi.fn().mockReturnThis(),
       innerJoin: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
+      orderBy: vi.fn().mockReturnThis(),
       offset: vi.fn().mockReturnThis(),
       limit: mockLimit,
     };
@@ -610,6 +612,7 @@ suite('TransactionAttachmentHandler.findTransactionAttachmentsByOwner', () => {
       from: vi.fn().mockReturnThis(),
       innerJoin: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
+      orderBy: vi.fn().mockReturnThis(),
       offset: vi.fn().mockReturnThis(),
       limit: vi.fn().mockResolvedValue([record]),
     };

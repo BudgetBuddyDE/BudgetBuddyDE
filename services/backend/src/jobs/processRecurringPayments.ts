@@ -6,8 +6,8 @@ import {toZonedTime} from 'date-fns-tz';
 import {and, eq, lte} from 'drizzle-orm';
 import {config} from '../config';
 import {db} from '../db';
+import {invalidateDomainMutation} from '../domain/cache';
 import {logger as serviceLogger} from '../lib';
-import {invalidateUserCaches} from '../middleware/cache.middleware';
 import {executeScheduledRecurringPayment} from '../utils/executeScheduledRecurringPayment';
 
 const RECURRING_PAYMENT_BATCH_SIZE = 10;
@@ -73,11 +73,7 @@ async function processDue() {
         logger.error('Failed to process recurring payment', error, {scheduledFor});
       });
 
-      await Promise.all(
-        [...affectedUserIds].map(userId =>
-          invalidateUserCaches(userId, ['/api/transaction', '/api/budget', '/api/insights']),
-        ),
-      );
+      await Promise.all([...affectedUserIds].map(userId => invalidateDomainMutation(userId, '/api/transaction')));
     }
 
     logger.info('Recurring payments completed', {

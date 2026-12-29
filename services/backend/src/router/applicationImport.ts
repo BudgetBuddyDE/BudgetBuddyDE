@@ -419,11 +419,7 @@ function collectParsed<S extends z.ZodType>(
   return records;
 }
 
-export async function importApplicationArchive(
-  archive: Buffer,
-  userId: string,
-  mode: TApplicationImportMode,
-): Promise<TApplicationImportResult> {
+function validateArchive(archive: Buffer, mode: TApplicationImportMode) {
   let archiveRows: TApplicationImportArchiveRows;
   try {
     archiveRows = parseApplicationImportArchive(archive);
@@ -459,6 +455,84 @@ export async function importApplicationArchive(
   );
   const parsedBudgets = collectParsed('budgets', archiveRows.budgets ?? [], budgetSchema, result);
 
+  return {result, parsedCategories, parsedPaymentMethods, parsedTransactions, parsedRecurringPayments, parsedBudgets};
+}
+
+type ValidatedArchive = ReturnType<typeof validateArchive>;
+async function resolveReferences(
+  userId: string,
+  {parsedTransactions, parsedRecurringPayments, parsedBudgets}: ValidatedArchive,
+  availableCategories: Set<string>,
+  availablePaymentMethods: Set<string>,
+) {
+  // Resolve references that point at records already owned by the user but not part of the archive.
+  const referencedCategoryIds = new Set<string>();
+  const referencedPaymentMethodIds = new Set<string>();
+  for (const record of [...parsedTransactions, ...parsedRecurringPayments]) {
+    referencedCategoryIds.add(record.value.categoryId);
+    referencedPaymentMethodIds.add(record.value.paymentMethodId);
+  }
+  for (const record of parsedBudgets) {
+    for (const categoryId of record.value.categoryIds) referencedCategoryIds.add(categoryId);
+  }
+  const [externalCategories, externalPaymentMethods] = await Promise.all([
+    loadExistingOwners(
+      db.query.categories,
+      [...referencedCategoryIds].filter(id => !availableCategories.has(id)),
+    ),
+    loadExistingOwners(
+      db.query.paymentMethods,
+      [...referencedPaymentMethodIds].filter(id => !availablePaymentMethods.has(id)),
+    ),
+  ]);
+  for (const [id, owner] of externalCategories) if (owner === userId) availableCategories.add(id);
+  for (const [id, owner] of externalPaymentMethods) if (owner === userId) availablePaymentMethods.add(id);
+}
+
+// Preserve the messages exposed in existing preview and commit results.
+const importLabels = {
+  categories: 'Category',
+  'payment-methods': 'Payment method',
+  transactions: 'transactions',
+  'recurring-payments': 'recurring-payments',
+  budgets: 'Budget',
+};
+
+/** Record exactly one outcome per validated row. Only new rows are written. */
+function recordImportDecision(
+  result: TApplicationImportResult,
+  resource: TApplicationImportResource,
+  {sourceId, row}: TImportRecord<unknown>,
+  userId: string,
+  owner: string | undefined,
+  referenceError?: string,
+): boolean {
+  if (referenceError) {
+    addResult(result, resource, 'failed', {sourceId, row, code: 'reference', message: referenceError});
+    return false;
+  }
+  if (owner !== undefined) {
+    const label = importLabels[resource];
+    addResult(result, resource, owner === userId ? 'skipped' : 'failed', {
+      sourceId,
+      row,
+      code: 'conflict',
+      message: owner === userId ? label + ' already exists and was skipped' : label + ' ID belongs to another user',
+    });
+    return false;
+  }
+  addResult(result, resource, 'created', {
+    sourceId,
+    row,
+    code: 'persistence',
+    message: result.mode === 'preview' ? 'Ready to import' : 'Imported',
+  });
+  return true;
+}
+
+async function planImport(userId: string, validated: ValidatedArchive) {
+  const {result, parsedCategories, parsedPaymentMethods, parsedTransactions, parsedRecurringPayments, parsedBudgets} =
+    validated;
   // Resolve ownership conflicts and existing records with one bulk query per resource.
   const [existingCategories, existingPaymentMethods, existingTransactions, existingRecurringPayments, existingBudgets] =
     await Promise.all([
@@ -486,218 +560,101 @@ export async function importApplicationArchive(
 
   const availableCategories = new Set<string>();
   const availablePaymentMethods = new Set<string>();
-
-  const categoriesToCreate: TImportRecord<z.output<typeof categorySchema>>[] = [];
-  for (const record of parsedCategories) {
+  const categoriesToCreate = parsedCategories.filter(record => {
     const owner = existingCategories.get(record.value.id);
-    if (owner !== undefined) {
-      if (owner === userId) {
-        availableCategories.add(record.value.id);
-        addResult(result, 'categories', 'skipped', {
-          sourceId: record.sourceId,
-          row: record.row,
-          code: 'conflict',
-          message: 'Category already exists and was skipped',
-        });
-      } else {
-        addResult(result, 'categories', 'failed', {
-          sourceId: record.sourceId,
-          row: record.row,
-          code: 'conflict',
-          message: 'Category ID belongs to another user',
-        });
-      }
-      continue;
-    }
-    availableCategories.add(record.value.id);
-    categoriesToCreate.push(record);
-    addResult(result, 'categories', 'created', {
-      sourceId: record.sourceId,
-      row: record.row,
-      code: 'persistence',
-      message: mode === 'preview' ? 'Ready to import' : 'Imported',
-    });
-  }
-
-  const paymentMethodsToCreate: TImportRecord<z.output<typeof paymentMethodSchema>>[] = [];
-  for (const record of parsedPaymentMethods) {
+    if (owner === undefined || owner === userId) availableCategories.add(record.value.id);
+    return recordImportDecision(result, 'categories', record, userId, owner);
+  });
+  const paymentMethodsToCreate = parsedPaymentMethods.filter(record => {
     const owner = existingPaymentMethods.get(record.value.id);
-    if (owner !== undefined) {
-      if (owner === userId) {
-        availablePaymentMethods.add(record.value.id);
-        addResult(result, 'payment-methods', 'skipped', {
-          sourceId: record.sourceId,
-          row: record.row,
-          code: 'conflict',
-          message: 'Payment method already exists and was skipped',
-        });
-      } else {
-        addResult(result, 'payment-methods', 'failed', {
-          sourceId: record.sourceId,
-          row: record.row,
-          code: 'conflict',
-          message: 'Payment method ID belongs to another user',
-        });
-      }
-      continue;
-    }
-    availablePaymentMethods.add(record.value.id);
-    paymentMethodsToCreate.push(record);
-    addResult(result, 'payment-methods', 'created', {
-      sourceId: record.sourceId,
-      row: record.row,
-      code: 'persistence',
-      message: mode === 'preview' ? 'Ready to import' : 'Imported',
-    });
+    if (owner === undefined || owner === userId) availablePaymentMethods.add(record.value.id);
+    return recordImportDecision(result, 'payment-methods', record, userId, owner);
+  });
+  await resolveReferences(userId, validated, availableCategories, availablePaymentMethods);
+  function missingPaymentReference({categoryId, paymentMethodId}: {categoryId: string; paymentMethodId: string}) {
+    if (!availableCategories.has(categoryId) || !availablePaymentMethods.has(paymentMethodId))
+      return 'Referenced category or payment method was not imported';
+    return undefined;
   }
-
-  // Resolve references that point at records already owned by the user but not part of the archive.
-  const referencedCategoryIds = new Set<string>();
-  const referencedPaymentMethodIds = new Set<string>();
-  for (const record of [...parsedTransactions, ...parsedRecurringPayments]) {
-    referencedCategoryIds.add(record.value.categoryId);
-    referencedPaymentMethodIds.add(record.value.paymentMethodId);
-  }
-  for (const record of parsedBudgets) {
-    for (const categoryId of record.value.categoryIds) referencedCategoryIds.add(categoryId);
-  }
-  const [externalCategories, externalPaymentMethods] = await Promise.all([
-    loadExistingOwners(
-      db.query.categories,
-      [...referencedCategoryIds].filter(id => !availableCategories.has(id)),
+  const transactionsToCreate = parsedTransactions.filter(record =>
+    recordImportDecision(
+      result,
+      'transactions',
+      record,
+      userId,
+      existingTransactions.get(record.value.id),
+      missingPaymentReference(record.value),
     ),
-    loadExistingOwners(
-      db.query.paymentMethods,
-      [...referencedPaymentMethodIds].filter(id => !availablePaymentMethods.has(id)),
+  );
+  const recurringPaymentsToCreate = parsedRecurringPayments.filter(record =>
+    recordImportDecision(
+      result,
+      'recurring-payments',
+      record,
+      userId,
+      existingRecurringPayments.get(record.value.id),
+      missingPaymentReference(record.value),
     ),
-  ]);
-  for (const [id, owner] of externalCategories) if (owner === userId) availableCategories.add(id);
-  for (const [id, owner] of externalPaymentMethods) if (owner === userId) availablePaymentMethods.add(id);
+  );
+  const budgetsToCreate = parsedBudgets.filter(record =>
+    recordImportDecision(
+      result,
+      'budgets',
+      record,
+      userId,
+      existingBudgets.get(record.value.id),
+      record.value.categoryIds.some(id => !availableCategories.has(id))
+        ? 'One or more budget categories were not imported'
+        : undefined,
+    ),
+  );
 
-  const transactionsToCreate: TImportRecord<z.output<typeof transactionSchema>>[] = [];
-  for (const record of parsedTransactions) {
-    const {categoryId, paymentMethodId} = record.value;
-    if (!availableCategories.has(categoryId) || !availablePaymentMethods.has(paymentMethodId)) {
-      addResult(result, 'transactions', 'failed', {
-        sourceId: record.sourceId,
-        row: record.row,
-        code: 'reference',
-        message: 'Referenced category or payment method was not imported',
-      });
-      continue;
-    }
-    const owner = existingTransactions.get(record.value.id);
-    if (owner !== undefined) {
-      addResult(result, 'transactions', owner === userId ? 'skipped' : 'failed', {
-        sourceId: record.sourceId,
-        row: record.row,
-        code: 'conflict',
-        message:
-          owner === userId ? 'transactions already exists and was skipped' : 'transactions ID belongs to another user',
-      });
-      continue;
-    }
-    transactionsToCreate.push(record);
-    addResult(result, 'transactions', 'created', {
-      sourceId: record.sourceId,
-      row: record.row,
-      code: 'persistence',
-      message: mode === 'preview' ? 'Ready to import' : 'Imported',
-    });
-  }
+  return {categoriesToCreate, paymentMethodsToCreate, transactionsToCreate, recurringPaymentsToCreate, budgetsToCreate};
+}
 
-  const recurringPaymentsToCreate: TImportRecord<z.output<typeof recurringPaymentSchema>>[] = [];
-  for (const record of parsedRecurringPayments) {
-    const {categoryId, paymentMethodId} = record.value;
-    if (!availableCategories.has(categoryId) || !availablePaymentMethods.has(paymentMethodId)) {
-      addResult(result, 'recurring-payments', 'failed', {
-        sourceId: record.sourceId,
-        row: record.row,
-        code: 'reference',
-        message: 'Referenced category or payment method was not imported',
-      });
-      continue;
+async function commitImport(
+  userId: string,
+  {
+    categoriesToCreate,
+    paymentMethodsToCreate,
+    transactionsToCreate,
+    recurringPaymentsToCreate,
+    budgetsToCreate,
+  }: Awaited<ReturnType<typeof planImport>>,
+) {
+  await db.transaction(async tx => {
+    for (const chunk of chunked(categoriesToCreate)) {
+      await tx.insert(categories).values(chunk.map(record => ({...record.value, ownerId: userId})));
     }
-    const owner = existingRecurringPayments.get(record.value.id);
-    if (owner !== undefined) {
-      addResult(result, 'recurring-payments', owner === userId ? 'skipped' : 'failed', {
-        sourceId: record.sourceId,
-        row: record.row,
-        code: 'conflict',
-        message:
-          owner === userId
-            ? 'recurring-payments already exists and was skipped'
-            : 'recurring-payments ID belongs to another user',
-      });
-      continue;
+    for (const chunk of chunked(paymentMethodsToCreate)) {
+      await tx.insert(paymentMethods).values(chunk.map(record => ({...record.value, ownerId: userId})));
     }
-    recurringPaymentsToCreate.push(record);
-    addResult(result, 'recurring-payments', 'created', {
-      sourceId: record.sourceId,
-      row: record.row,
-      code: 'persistence',
-      message: mode === 'preview' ? 'Ready to import' : 'Imported',
-    });
-  }
+    for (const chunk of chunked(transactionsToCreate)) {
+      await tx.insert(transactions).values(chunk.map(record => ({...record.value, ownerId: userId})));
+    }
+    for (const chunk of chunked(recurringPaymentsToCreate)) {
+      await tx.insert(recurringPayments).values(chunk.map(record => ({...record.value, ownerId: userId})));
+    }
+    for (const chunk of chunked(budgetsToCreate)) {
+      await tx.insert(budgets).values(
+        chunk.map(({value}) => {
+          const {categoryIds: _categoryIds, ...budget} = value;
+          return {...budget, ownerId: userId};
+        }),
+      );
+      const links = chunk.flatMap(({value}) => value.categoryIds.map(categoryId => ({budgetId: value.id, categoryId})));
+      if (links.length > 0) await tx.insert(budgetCategories).values(links);
+    }
+  });
+}
 
-  const budgetsToCreate: TImportRecord<z.output<typeof budgetSchema>>[] = [];
-  for (const record of parsedBudgets) {
-    if (record.value.categoryIds.some(categoryId => !availableCategories.has(categoryId))) {
-      addResult(result, 'budgets', 'failed', {
-        sourceId: record.sourceId,
-        row: record.row,
-        code: 'reference',
-        message: 'One or more budget categories were not imported',
-      });
-      continue;
-    }
-    const owner = existingBudgets.get(record.value.id);
-    if (owner !== undefined) {
-      addResult(result, 'budgets', owner === userId ? 'skipped' : 'failed', {
-        sourceId: record.sourceId,
-        row: record.row,
-        code: 'conflict',
-        message: owner === userId ? 'Budget already exists and was skipped' : 'Budget ID belongs to another user',
-      });
-      continue;
-    }
-    budgetsToCreate.push(record);
-    addResult(result, 'budgets', 'created', {
-      sourceId: record.sourceId,
-      row: record.row,
-      code: 'persistence',
-      message: mode === 'preview' ? 'Ready to import' : 'Imported',
-    });
-  }
-
-  if (mode === 'commit') {
-    await db.transaction(async tx => {
-      for (const chunk of chunked(categoriesToCreate)) {
-        await tx.insert(categories).values(chunk.map(record => ({...record.value, ownerId: userId})));
-      }
-      for (const chunk of chunked(paymentMethodsToCreate)) {
-        await tx.insert(paymentMethods).values(chunk.map(record => ({...record.value, ownerId: userId})));
-      }
-      for (const chunk of chunked(transactionsToCreate)) {
-        await tx.insert(transactions).values(chunk.map(record => ({...record.value, ownerId: userId})));
-      }
-      for (const chunk of chunked(recurringPaymentsToCreate)) {
-        await tx.insert(recurringPayments).values(chunk.map(record => ({...record.value, ownerId: userId})));
-      }
-      for (const chunk of chunked(budgetsToCreate)) {
-        await tx.insert(budgets).values(
-          chunk.map(({value}) => {
-            const {categoryIds: _categoryIds, ...budget} = value;
-            return {...budget, ownerId: userId};
-          }),
-        );
-        const links = chunk.flatMap(({value}) =>
-          value.categoryIds.map(categoryId => ({budgetId: value.id, categoryId})),
-        );
-        if (links.length > 0) await tx.insert(budgetCategories).values(links);
-      }
-    });
-  }
-
-  return result;
+export async function importApplicationArchive(
+  archive: Buffer,
+  userId: string,
+  mode: TApplicationImportMode,
+): Promise<TApplicationImportResult> {
+  const validated = validateArchive(archive, mode);
+  const plan = await planImport(userId, validated);
+  if (mode === 'commit') await commitImport(userId, plan);
+  return validated.result;
 }

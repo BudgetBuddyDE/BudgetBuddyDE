@@ -1,37 +1,14 @@
-import {Category} from '@budgetbuddyde/api/category';
-import {PaymentMethod} from '@budgetbuddyde/api/paymentMethod';
 import {listOccurrenceDates} from '@budgetbuddyde/api/recurringPayment';
 import {RecurringPaymentSchemas, recurringPayments} from '@budgetbuddyde/db/backend';
 import {and, eq, inArray, lte, notInArray, sql} from 'drizzle-orm';
 import z from 'zod';
 import {invalidateDomainMutation} from './cache';
+import {categoryAndPaymentMethodFilters, paymentFilters} from './paymentFilters';
 import {db} from '../db';
 import {ApiResponse, HTTPStatusCode, NotFoundError} from '../models';
+import {ownsPaymentReferences} from './paymentReferences';
 import {assembleFilter, type TAdditionalFilter} from '../router/assembleFilter';
-import {hasAllOwnedIds, ownedIdsFinder} from '../router/batch';
 import {paginationFields, paginationWindow, refinePagination} from '../router/pagination';
-const categoryAndPaymentMethodFilters = {
-  $categories: z
-    .array(Category.shape.id)
-    .or(Category.shape.id)
-    .transform(value => (Array.isArray(value) ? value : [value]))
-    .optional(),
-  $excl_categories: z
-    .array(Category.shape.id)
-    .or(Category.shape.id)
-    .transform(value => (Array.isArray(value) ? value : [value]))
-    .optional(),
-  $paymentMethods: z
-    .array(PaymentMethod.shape.id)
-    .or(PaymentMethod.shape.id)
-    .transform(value => (Array.isArray(value) ? value : [value]))
-    .optional(),
-  $excl_paymentMethods: z
-    .array(PaymentMethod.shape.id)
-    .or(PaymentMethod.shape.id)
-    .transform(value => (Array.isArray(value) ? value : [value]))
-    .optional(),
-};
 
 const dateOnlySchema = z
   .string()
@@ -99,25 +76,13 @@ export const recurringPaymentListSchema = z
   .superRefine(refinePagination);
 
 export async function listRecurringPayments(userId: string, input: z.input<typeof recurringPaymentListSchema> = {}) {
-  const parsedInput = recurringPaymentListSchema.parse(input);
-
-  const query = parsedInput;
+  const query = recurringPaymentListSchema.parse(input);
   const additionalFilters: TAdditionalFilter<(typeof recurringPayments)['_']['config']>[] = [];
   if (query.$paused !== undefined) {
     additionalFilters.push({columnName: 'paused', operator: 'eq', value: query.$paused});
   }
-  if (query.$categories) {
-    additionalFilters.push({columnName: 'categoryId', operator: 'in', value: query.$categories});
-  }
-  if (query.$excl_categories) {
-    additionalFilters.push({columnName: 'categoryId', operator: 'notIn', value: query.$excl_categories});
-  }
-  if (query.$paymentMethods) {
-    additionalFilters.push({columnName: 'paymentMethodId', operator: 'in', value: query.$paymentMethods});
-  }
-  if (query.$excl_paymentMethods) {
-    additionalFilters.push({columnName: 'paymentMethodId', operator: 'notIn', value: query.$excl_paymentMethods});
-  }
+  additionalFilters.push(...paymentFilters(query));
+
   const filter = assembleFilter(
     recurringPayments,
     {ownerColumnName: 'ownerId', ownerValue: userId},
@@ -143,7 +108,7 @@ export async function listRecurringPayments(userId: string, input: z.input<typeo
       orderBy(fields, operators) {
         return [operators.asc(fields.startsOn), operators.desc(fields.updatedAt)];
       },
-      ...paginationWindow(parsedInput),
+      ...paginationWindow(query),
       with: {
         category: true,
         paymentMethod: true,
@@ -223,11 +188,7 @@ export async function getRecurringPayment(userId: string, entityIdInput: string)
 
 export async function createRecurringPayment(userId: string, input: z.input<typeof createRecurringPaymentSchema>) {
   const parsedInput = createRecurringPaymentSchema.parse(input);
-  const [categoryOwned, paymentMethodOwned] = await Promise.all([
-    hasAllOwnedIds(userId, [parsedInput.categoryId], ownedIdsFinder(db.query.categories)),
-    hasAllOwnedIds(userId, [parsedInput.paymentMethodId], ownedIdsFinder(db.query.paymentMethods)),
-  ]);
-  if (!categoryOwned || !paymentMethodOwned) {
+  if (!(await ownsPaymentReferences(userId, [parsedInput]))) {
     return ApiResponse.builder()
       .withStatus(HTTPStatusCode.BAD_REQUEST)
       .withMessage('Referenced category or payment method is invalid')
@@ -263,15 +224,7 @@ export async function updateRecurringPayment(
 ) {
   RecurringPaymentSchemas.select.shape.id.parse(entityIdInput);
   const parsedInput = updateRecurringPaymentSchema.parse(input);
-  const [categoryOwned, paymentMethodOwned] = await Promise.all([
-    hasAllOwnedIds(userId, parsedInput.categoryId ? [parsedInput.categoryId] : [], ownedIdsFinder(db.query.categories)),
-    hasAllOwnedIds(
-      userId,
-      parsedInput.paymentMethodId ? [parsedInput.paymentMethodId] : [],
-      ownedIdsFinder(db.query.paymentMethods),
-    ),
-  ]);
-  if (!categoryOwned || !paymentMethodOwned) {
+  if (!(await ownsPaymentReferences(userId, [parsedInput]))) {
     return ApiResponse.builder()
       .withStatus(HTTPStatusCode.BAD_REQUEST)
       .withMessage('Referenced category or payment method is invalid')

@@ -262,6 +262,16 @@ suite('Cache', () => {
       expect(res.on).toHaveBeenCalledWith('finish', expect.any(Function));
     });
 
+    it.each([
+      ['/api/transaction/batch', '/api/category'],
+      ['/api/budget/123', '/api/insights'],
+    ])('invalidates dependent generations after %s', async (path, dependency) => {
+      const req = makeRequest({method: 'PUT', path, originalUrl: path});
+      const res = makeResponse();
+      await invalidateCache(req, res, next);
+      vi.mocked(res.on).mock.calls.find(([event]) => event === 'finish')?.[1]();
+      expect(mockRedisIncr).toHaveBeenCalledWith('cache:generation:' + dependency + ':user-1');
+    });
     it('advances category and dependent cache generations on successful finish', async () => {
       mockRedisIncr.mockResolvedValue(1);
 

@@ -71,7 +71,7 @@ paymentMethodRouter.post(
           paymentMethodId: target,
         })
         .where(and(eq(transactions.ownerId, userId), inArray(transactions.paymentMethodId, sourceArray)))
-        .returning();
+        .returning({id: transactions.id});
 
       logger.info('Updated transaction payment methods', {count: updatedTransactions.length});
 
@@ -82,14 +82,14 @@ paymentMethodRouter.post(
           paymentMethodId: target,
         })
         .where(and(eq(recurringPayments.ownerId, userId), inArray(recurringPayments.paymentMethodId, sourceArray)))
-        .returning();
+        .returning({id: recurringPayments.id});
       logger.info('Updated recurring payment methods', {count: updatedRecurringPayments.length});
 
       // Delete source payment methods
       const deletedPaymentMethods = await tx
         .delete(paymentMethods)
         .where(and(eq(paymentMethods.ownerId, userId), inArray(paymentMethods.id, sourceArray)))
-        .returning();
+        .returning({id: paymentMethods.id});
       logger.info('Deleted source payment methods', {count: deletedPaymentMethods.length});
     });
 

@@ -1,5 +1,6 @@
 import {recurringPaymentExecutions, recurringPayments, transactions} from '@budgetbuddyde/db/backend';
 import {and, eq, isNull} from 'drizzle-orm';
+import {bookingValues} from './createTransactionFromRecurringPayment';
 import {db} from '../db';
 import {createPaymentSnapshot, hashPaymentSnapshot} from './recurringPaymentSnapshot';
 
@@ -49,18 +50,7 @@ export async function executeScheduledRecurringPayment(
 
     if (!reservation) return {status: 'skipped'};
 
-    const [transaction] = await tx
-      .insert(transactions)
-      .values({
-        ownerId: payment.ownerId,
-        categoryId: payment.categoryId,
-        paymentMethodId: payment.paymentMethodId,
-        processedAt,
-        receiver: payment.receiver,
-        transferAmount: payment.transferAmount,
-        information: payment.information,
-      })
-      .returning();
+    const [transaction] = await tx.insert(transactions).values(bookingValues(payment, processedAt)).returning();
 
     if (!transaction) throw new Error('No transaction created for recurring payment occurrence');
 
