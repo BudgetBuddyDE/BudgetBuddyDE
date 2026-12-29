@@ -3,16 +3,13 @@ import {SignedAttachmentUrlTTL, type TAttachment, type TAttachmentWithUrl} from 
 import {AttachmentSchemas} from '@budgetbuddyde/db/backend';
 import {operation} from '@budgetbuddyde/logger/node';
 import z from 'zod';
-import {config} from '../config';
+
 import {logger} from '../lib';
-import {TransactionAttachmentHandler} from '../lib/attachment';
+import {getAttachmentService} from '../lib/attachment/service';
+
 import {ApiResponse, HTTPStatusCode} from '../models';
 const attachmentLogger = logger.child({module: 'attachment.router'});
-let attachmentService: TransactionAttachmentHandler | undefined;
-function getAttachmentService(): TransactionAttachmentHandler {
-  attachmentService ??= new TransactionAttachmentHandler(config.getRequiredObjectStorageConfig().bucketName);
-  return attachmentService;
-}
+
 export const attachmentQuerySchema = z.object({ttl: SignedAttachmentUrlTTL.optional()});
 
 export async function getAttachment(

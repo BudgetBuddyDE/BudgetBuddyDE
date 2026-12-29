@@ -145,7 +145,7 @@ describe('BatchEntityDialog', () => {
     });
 
     it('keeps the draft when close or discard is attempted during submission', async () => {
-      const props = createProps({initialRows: [{id: 'existing', name: 'Original'}], mode: 'EDIT'});
+      const props = modeProps();
       const {rerender} = renderWithLocale(<BatchEntityDialog {...props} />);
 
       await editName('Changed');

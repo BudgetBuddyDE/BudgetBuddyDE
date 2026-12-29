@@ -49,12 +49,6 @@ describe('InsightsReportSummaryCards', () => {
     expect(screen.getByText('21.5%')).toBeInTheDocument();
   });
 
-  it('formats the savings rate as percentage', () => {
-    renderSummary();
-
-    expect(screen.getByText('21.5%')).toBeInTheDocument();
-  });
-
   it('formats the transaction count as plain number', () => {
     renderSummary();
 

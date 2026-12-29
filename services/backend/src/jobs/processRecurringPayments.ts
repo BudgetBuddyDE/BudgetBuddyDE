@@ -6,11 +6,12 @@ import {toZonedTime} from 'date-fns-tz';
 import {and, eq, lte} from 'drizzle-orm';
 import {config} from '../config';
 import {db} from '../db';
-import {logger} from '../lib';
-import {invalidateUserCaches} from '../middleware/cache.middleware';
+import {invalidateDomainMutation} from '../domain/cache';
+import {logger as serviceLogger} from '../lib';
 import {executeScheduledRecurringPayment} from '../utils/executeScheduledRecurringPayment';
 
 const RECURRING_PAYMENT_BATCH_SIZE = 10;
+const logger = serviceLogger.child({module: 'recurring'});
 /**
  * Processes all due recurring payments and creates corresponding transactions.
  */
@@ -59,10 +60,7 @@ async function processDue() {
         if (result.status === 'fulfilled') {
           if (result.value.status === 'skipped') {
             skippedCount += 1;
-            logger.debug('Recurring payment occurrence already executed; skipping', {
-              recurringPaymentId: batch[index].id,
-              scheduledFor,
-            });
+            logger.debug('Recurring payment occurrence already executed; skipping', {scheduledFor});
             return;
           }
           processedCount += 1;
@@ -71,18 +69,11 @@ async function processDue() {
         }
 
         failedCount += 1;
-        const error = result.reason instanceof Error ? result.reason : new Error(String(result.reason));
-        logger.error('Failed to process recurring payment', error, {
-          recurringPaymentId: batch[index].id,
-          scheduledFor,
-        });
+        const error = result.reason instanceof Error ? result.reason : new Error('Unknown recurring payment error');
+        logger.error('Failed to process recurring payment', error, {scheduledFor});
       });
 
-      await Promise.all(
-        [...affectedUserIds].map(userId =>
-          invalidateUserCaches(userId, ['/api/transaction', '/api/budget', '/api/insights']),
-        ),
-      );
+      await Promise.all([...affectedUserIds].map(userId => invalidateDomainMutation(userId, '/api/transaction')));
     }
 
     logger.info('Recurring payments completed', {
@@ -92,7 +83,6 @@ async function processDue() {
       failedCount,
     });
   } catch (err) {
-    const error = err instanceof Error ? err : new Error(String(err));
-    logger.error('Error processing recurring payments:', error);
+    logger.error('Error processing recurring payments', err);
   }
 }

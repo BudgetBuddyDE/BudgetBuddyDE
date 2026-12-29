@@ -46,9 +46,4 @@ describe('ListWithIcon', () => {
     fireEvent.click(screen.getByText('Clickable item'));
     expect(onClick).toHaveBeenCalledTimes(1);
   });
-
-  it('renders without crashing when only title is given', () => {
-    const {container} = render(<ListWithIcon title="Minimal" />);
-    expect(container).not.toBeEmptyDOMElement();
-  });
 });

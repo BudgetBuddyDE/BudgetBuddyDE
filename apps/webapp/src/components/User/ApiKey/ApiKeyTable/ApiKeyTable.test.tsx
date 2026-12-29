@@ -1,7 +1,7 @@
 import type {PropsWithChildren} from 'react';
 import {beforeEach, describe, expect, it, vi} from 'vite-plus/test';
 import {appConfig} from '@/appConfig';
-import {authClient} from '@/authClient';
+import {authClient} from '@/test/mocks/authClient';
 import {fireEvent, render, screen, waitFor, within} from '@/test/testing-library';
 import {Formatter} from '@/utils/Formatter';
 import {ApiKeyTable} from './ApiKeyTable';
@@ -18,9 +18,21 @@ vi.mock('@/components/Snackbar', () => ({
 
 vi.mock('@/lib/ibn', () => ({useConsumeIntent: vi.fn()}));
 vi.mock('@/components/FAB', () => ({AddFab: () => null, FabContainer: ({children}: PropsWithChildren) => children}));
-vi.mock('../ApiKeyCreateDrawer', () => ({ApiKeyCreateDrawer: () => null}));
+vi.mock('../ApiKeyCreateDrawer', () => ({
+  ApiKeyCreateDrawer: ({open, onSubmit}: {open: boolean; onSubmit: (data: {name: string; expiresAt: Date}) => void}) =>
+    open ? (
+      <button
+        onClick={() => {
+          const expiresAt = new Date();
+          expiresAt.setDate(expiresAt.getDate() + 2);
+          onSubmit({name: ' Laptop ', expiresAt});
+        }}
+      >
+        Submit key
+      </button>
+    ) : null,
+}));
 vi.mock('../ApiKeyDeleteDialog', () => ({ApiKeyDeleteDialog: () => null}));
-vi.mock('../CreatedApiKeyDialog', () => ({CreatedApiKeyDialog: () => null}));
 
 const makeApiKey = (overrides: Partial<ApiKey> = {}): ApiKey =>
   ({
@@ -127,5 +139,35 @@ describe('ApiKeyTable', () => {
 
     expect(await screen.findByText(`API key ${appConfig.tables.itemPerPage}`)).toBeInTheDocument();
     expect(screen.queryByText('API key 0')).not.toBeInTheDocument();
+  });
+  it('retries creation with the same expiry and clears the key after acknowledgement', async () => {
+    const create = authClient.apiKey.create;
+    create
+      .mockResolvedValueOnce({data: null, error: {message: 'offline'}})
+      .mockResolvedValueOnce({data: {key: 'synthetic-secret'}, error: null});
+    render(<ApiKeyTable />);
+    await screen.findByText('Active key');
+    const open = () => fireEvent.click(screen.getByRole('button', {name: 'Create API key'}));
+    open();
+    fireEvent.click(screen.getByText('Submit key'));
+    await waitFor(() =>
+      expect(mocks.showSnackbar).toHaveBeenCalledWith(
+        expect.objectContaining({message: expect.stringContaining('offline')}),
+      ),
+    );
+    expect(create).toHaveBeenCalledOnce();
+    render(mocks.showSnackbar.mock.lastCall?.[0].action);
+    fireEvent.click(screen.getByRole('button', {name: 'Retry'}));
+    await screen.findByDisplayValue('synthetic-secret');
+    const payload = {name: 'Laptop', expiresIn: 172800};
+    expect(create.mock.calls).toEqual([[payload], [payload]]);
+    const close = screen.getByRole('button', {name: 'I understand, close'});
+    expect(close).toBeDisabled();
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox'));
+    fireEvent.click(close);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    open();
+    expect(screen.getByText('Submit key')).toBeInTheDocument();
+    expect(screen.queryByDisplayValue('synthetic-secret')).not.toBeInTheDocument();
   });
 });

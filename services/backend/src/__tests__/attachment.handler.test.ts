@@ -70,13 +70,14 @@ vi.mock('../db/redis', () => ({
   }),
 }));
 
+const logCleanupError = vi.hoisted(() => vi.fn());
 vi.mock('../lib/logger', () => ({
   logger: {
     child: () => ({
       debug: vi.fn(),
       info: vi.fn(),
       warn: vi.fn(),
-      error: vi.fn(),
+      error: logCleanupError,
     }),
   },
 }));
@@ -368,6 +369,23 @@ suite('TransactionAttachmentHandler.deleteAttachments', () => {
     expect(mockRedisDel).toHaveBeenCalledOnce();
   });
 
+  it('leaves storage intact when database deletion fails', async () => {
+    mockDbQuery.attachments.findMany.mockResolvedValueOnce([{id: 'id-1', location: 'file.png'}]);
+    mockDbDelete.mockReturnValueOnce({where: vi.fn().mockRejectedValue(new Error('db failure'))});
+    await expect(handler.deleteAttachments(USER_ID, ['id-1'])).rejects.toThrow('db failure');
+    expect(mockS3Send).not.toHaveBeenCalled();
+    expect(mockRedisDel).not.toHaveBeenCalled();
+  });
+  it('logs exhausted cleanup and invalidates the signed URL', async () => {
+    mockDbQuery.attachments.findMany.mockResolvedValueOnce([{id: 'id-1', location: 'file.png'}]);
+    mockDbDelete.mockReturnValueOnce({where: vi.fn().mockResolvedValue([])});
+    const error = new Error('storage offline');
+    for (let i = 0; i < 3; i++) mockS3Send.mockRejectedValueOnce(error);
+    await expect(handler.deleteAttachments(USER_ID, ['id-1'])).resolves.toBe(1);
+    expect(mockS3Send).toHaveBeenCalledTimes(3);
+    expect(logCleanupError).toHaveBeenCalledWith(expect.stringContaining('storage'), error, {attempt: 3, count: 1});
+    expect(mockRedisDel).toHaveBeenCalledOnce();
+  });
   it('retries storage cleanup when S3 deletion fails after database deletion', async () => {
     const target = {id: 'id-1', location: 'path/to/file.png'};
     mockDbQuery.attachments.findMany.mockResolvedValueOnce([target]);
@@ -541,6 +559,7 @@ suite('TransactionAttachmentHandler.findTransactionAttachmentsByOwner', () => {
       from: vi.fn().mockReturnThis(),
       innerJoin: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
+      orderBy: vi.fn().mockReturnThis(),
       offset: vi.fn().mockReturnThis(),
       limit: vi.fn().mockResolvedValue([]),
     };
@@ -562,6 +581,7 @@ suite('TransactionAttachmentHandler.findTransactionAttachmentsByOwner', () => {
       from: vi.fn().mockReturnThis(),
       innerJoin: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
+      orderBy: vi.fn().mockReturnThis(),
       offset: vi.fn().mockReturnThis(),
       limit: mockLimit,
     };
@@ -592,6 +612,7 @@ suite('TransactionAttachmentHandler.findTransactionAttachmentsByOwner', () => {
       from: vi.fn().mockReturnThis(),
       innerJoin: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
+      orderBy: vi.fn().mockReturnThis(),
       offset: vi.fn().mockReturnThis(),
       limit: vi.fn().mockResolvedValue([record]),
     };

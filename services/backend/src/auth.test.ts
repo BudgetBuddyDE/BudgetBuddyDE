@@ -92,7 +92,6 @@ describe('integrated Better Auth', () => {
     expect(mocks.logger.error).toHaveBeenCalledWith(
       'Failed to initialize preferences for newly registered user',
       error,
-      {userId: 'new-user'},
     );
   });
   it('preserves security and independently limits API keys', async () => {
@@ -191,14 +190,31 @@ describe('integrated Better Auth', () => {
       expect(mocks.logger[level]).toHaveBeenCalledWith('Better Auth diagnostic', {
         authStage: 'better-auth',
         authLevel: level,
+        authReason: 'unknown',
       });
     const failure = new Error('private diagnostic');
     mocks.options.logger.log('error', 'message', failure);
     expect(mocks.logger.error).toHaveBeenCalledWith('Better Auth diagnostic', failure, {
       authStage: 'better-auth',
       authLevel: 'error',
+      authReason: 'unknown',
     });
     expect(mocks.logger.error).toHaveBeenCalledWith('Email verification failed');
+  });
+
+  it.each([
+    ['Failed to read session from database', 'Session lookup failed', 'service_unavailable'],
+    ['User not found', 'Credentials rejected', 'invalid_credential'],
+    ['Invalid origin: https://PRIVATE.test/?code=PRIVATE', 'Origin or redirect rejected', 'untrusted_origin'],
+    ['State not found', 'Invalid OAuth callback', 'invalid_payload'],
+  ])('classifies Better Auth diagnostics: %s', async (message, label, authReason) => {
+    await loadAuth();
+    mocks.options.logger.log('warn', message, {email: 'PRIVATE@example.test'});
+    expect(mocks.logger.warn).toHaveBeenCalledExactlyOnceWith(`Better Auth: ${label}`, {
+      authStage: 'better-auth',
+      authLevel: 'warn',
+      authReason,
+    });
   });
 
   it('maps supported log thresholds', async () => {
@@ -213,5 +229,25 @@ describe('integrated Better Auth', () => {
       ['unknown', undefined],
     ])
       expect(mapLogLevelForBetterAuth(input as never)).toBe(output);
+  });
+
+  it('handles server errors through the same safe adapter and skips expected client errors', async () => {
+    await loadAuth();
+    const {onError} = mocks.options.onAPIError;
+    onError({name: 'APIError', statusCode: 401, message: 'PRIVATE'});
+    expect(mocks.logger.error).not.toHaveBeenCalled();
+    onError({name: 'APIError', statusCode: 500, body: {code: 'FAILED_TO_GET_SESSION', message: 'PRIVATE'}});
+    expect(mocks.logger.error).toHaveBeenCalledExactlyOnceWith('Better Auth: Session lookup failed', {
+      authStage: 'better-auth',
+      authLevel: 'error',
+      authReason: 'service_unavailable',
+    });
+    const failure = Object.assign(new Error('PRIVATE'), {code: 'ECONNREFUSED'});
+    onError(failure);
+    expect(mocks.logger.error).toHaveBeenLastCalledWith(
+      'Better Auth: Dependency unavailable',
+      failure,
+      expect.objectContaining({authReason: 'service_unavailable'}),
+    );
   });
 });

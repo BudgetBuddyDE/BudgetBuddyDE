@@ -11,7 +11,7 @@ describe('PaymentMethodChip', () => {
 
   it('renders with outlined variant by default', () => {
     render(<PaymentMethodChip paymentMethodName="PayPal" data-testid="chip" />);
-    expect(screen.getByTestId('chip')).toBeInTheDocument();
+    expect(screen.getByTestId('chip')).toHaveClass('MuiChip-outlined');
   });
 
   it('forwards additional chip props', () => {

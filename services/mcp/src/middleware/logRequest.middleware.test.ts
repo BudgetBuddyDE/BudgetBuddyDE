@@ -83,3 +83,11 @@ it('isolates concurrent tool and request logs and omits credentials and results'
   }
   expect(JSON.stringify(records)).not.toContain('private-');
 });
+
+it('logs a failed tool without exporting the exception message or cause', async () => {
+  await callTool('example_tool', async () => {
+    throw new TypeError('private-value', {cause: new Error('private-cause')});
+  });
+  expect(records).toEqual([expect.objectContaining({msg: 'Tool failed', responseCode: 500, err: {type: 'TypeError'}})]);
+  expect(JSON.stringify(records)).not.toMatch(/private-|stack/);
+});

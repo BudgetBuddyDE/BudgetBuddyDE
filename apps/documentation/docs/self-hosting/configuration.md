@@ -82,6 +82,12 @@ The backend, MCP service, and Next.js server use Pino through the shared logger.
 
 Set server `LOG_LEVEL` to `trace`, `debug`, `info` (default), `warn`, `error`, or `silent`. Only `NEXT_PUBLIC_LOG_LEVEL` controls browser logging.
 
+### Request and error logs
+
+Use `requestId` to match failures with request completion logs. Successful requests log at `debug`, client errors at `warn`, and server errors at `error`.
+
+Keep development stdout local. It can include formatted arguments, sanitized error messages, source locations, and nested causes. Sensitive adapters such as Better Auth use fixed diagnostic labels. Production JSON includes the error type and selected error codes. OTLP logs use restricted message templates and approved fields in every environment.
+
 ### Structured auth logs
 
 Auth logs use safe structured fields such as `authStage`, `authMethod`, `authOutcome`, and `authReason`.

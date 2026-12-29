@@ -215,7 +215,7 @@ export class TransactionAttachmentHandler {
     if (cacheable) {
       const cachedUrl = await this.cache.retrieveSignedAttachmentUrl(attachment.id);
       if (cachedUrl) {
-        this.logger.debug('Serving signed URL for attachment %s from cache', attachment.id);
+        this.logger.debug('Serving signed attachment URL from cache');
         return cachedUrl;
       }
     }
@@ -231,7 +231,7 @@ export class TransactionAttachmentHandler {
 
     if (cacheable) {
       await this.cache.writeSignedAttachmentUrl(attachment.id, signedUrl, ttl);
-      this.logger.debug('Generated signed URL for attachment %s and cached with TTL %d', attachment.id, ttl);
+      this.logger.debug('Cached signed attachment URL', {ttl});
     }
 
     return signedUrl;
@@ -274,17 +274,15 @@ export class TransactionAttachmentHandler {
       }
     }
 
-    this.logger.debug(
-      'Cache status: %d/%d URLs cached, %d to generate',
-      attachmentsWithCache.length,
-      attachments.length,
-      attachmentsToGenerate.length,
-    );
+    this.logger.debug('Signed URL cache status', {
+      cachedCount: attachmentsWithCache.length,
+      totalCount: attachments.length,
+    });
 
     // Generate signed URLs only for non-cached attachments
     let newlyGeneratedResults: {attachmentId: TAttachment['id']; signedUrl: TSignedAttachmentUrl}[] = [];
     if (attachmentsToGenerate.length > 0) {
-      this.logger.debug('Generating %d signed URLs from S3', attachmentsToGenerate.length);
+      this.logger.debug('Generating signed URLs from S3', {count: attachmentsToGenerate.length});
 
       const {GetObjectCommand} = await import('@aws-sdk/client-s3');
       const {getSignedUrl} = await import('@aws-sdk/s3-request-presigner');
@@ -315,19 +313,13 @@ export class TransactionAttachmentHandler {
           })),
         );
       }
-
-      this.logger.debug('Successfully cached %d newly generated signed URLs', newlyGeneratedResults.length);
     }
 
-    // Combine all URLs maintaining original order
+    // Combine cached and generated URLs by attachment ID.
     const urlMap = new Map<TAttachment['id'], TSignedAttachmentUrl>();
     for (const {attachmentId, signedUrl: url} of [...attachmentsWithCache, ...newlyGeneratedResults]) {
       urlMap.set(attachmentId, url);
     }
-    const allSignedUrls = attachments.map(({attachmentId}) => ({
-      attachmentId: attachmentId,
-      signedUrl: urlMap.get(attachmentId),
-    }));
 
     const source =
       attachmentsWithCache.length > 0 && newlyGeneratedResults.length > 0
@@ -336,13 +328,12 @@ export class TransactionAttachmentHandler {
           ? 'cache'
           : 'object_store';
 
-    this.logger.info(
-      'Successfully retrieved %d attachments (%d cached, %d generated) with ttl %ds',
-      allSignedUrls.length,
-      attachmentsWithCache.length,
-      newlyGeneratedResults.length,
+    this.logger.info('Retrieved signed attachment URLs', {
+      count: attachments.length,
+      cachedCount: attachmentsWithCache.length,
+      generatedCount: newlyGeneratedResults.length,
       ttl,
-    );
+    });
 
     return {signedUrls: urlMap, source};
   }
@@ -358,21 +349,20 @@ export class TransactionAttachmentHandler {
           Delete: {Objects: locations.map(Key => ({Key}))},
         });
         const client = await getS3Client();
-        await client.send(command);
+        const response = await client.send(command);
+        if (response?.Errors?.length) throw new Error('Some storage objects could not be deleted');
         return;
       } catch (error) {
         if (attempt === STORAGE_CLEANUP_ATTEMPTS) {
           this.logger.error(
             'Unable to clean up attachment objects from storage',
             error instanceof Error ? error : new Error(String(error)),
-            {
-              locations,
-            },
+            {count: locations.length, attempt},
           );
           return;
         }
 
-        this.logger.warn('Retrying attachment object cleanup', {attempt, locations});
+        this.logger.warn('Retrying attachment object cleanup', {attempt, count: locations.length});
       }
     }
   }
@@ -385,22 +375,25 @@ export class TransactionAttachmentHandler {
     const targetAttachments = await this.findByOwnerAndIds(userId, attachmentIds);
 
     if (targetAttachments.length === 0) {
-      this.logger.warn('No valid attachments found to delete for user %s', userId);
+      this.logger.warn('No valid attachments found to delete');
       return 0;
     }
 
     // Delete database metadata first so failed storage cleanup cannot leave broken attachment records.
     await db.delete(attachments).where(and(eq(attachments.ownerId, userId), inArray(attachments.id, attachmentIds)));
-    this.logger.info('Deleted %d attachment entries from database for user %s', attachmentIds.length, userId);
+    this.logger.info('Deleted attachment entries from database', {count: targetAttachments.length});
 
-    // ponytail: request-scoped cleanup retries; persist an outbox if crash recovery is required.
-    await this.cleanupStorageObjects(targetAttachments.map(({location}) => location));
-    this.logger.debug('Deleted %d attachments from S3', targetAttachments.length);
-
-    // Clear cache for deleted attachments
-    await Promise.all(targetAttachments.map(({id}) => this.cache.deleteSignedAttachmentUrl(id)));
-
+    await this.cleanupDeletedAttachments(targetAttachments);
     return targetAttachments.length;
+  }
+
+  /** Only run after the metadata deletion has committed. */
+  async cleanupDeletedAttachments(records: readonly {id: string; location: string}[]) {
+    for (let offset = 0; offset < records.length; offset += 1000) {
+      const batch = records.slice(offset, offset + 1000);
+      await this.cleanupStorageObjects(batch.map(record => record.location));
+      await Promise.all(batch.map(record => this.cache.deleteSignedAttachmentUrl(record.id)));
+    }
   }
 
   private generateAttachmentStoragePath(
@@ -435,9 +428,9 @@ export class TransactionAttachmentHandler {
     const uploadResults = await mapWithConcurrencySettled(
       prepared,
       config.attachments.upload.processingConcurrency,
-      async ({attachmentId, mimeType, location, file}) => {
+      async ({mimeType, location, file}) => {
         const preparedBuffer = await TransactionAttachmentHandler.prepareAttachmentBuffer(file.buffer, mimeType);
-        this.logger.debug('Uploading attachment %s to S3 at %s', attachmentId, location, {attachmentId, location});
+        this.logger.debug('Uploading attachment to S3');
         return client.send(
           new PutObjectCommand({
             Bucket: this.bucketName,
@@ -474,16 +467,14 @@ export class TransactionAttachmentHandler {
         await tx
           .insert(transactionAttachments)
           .values(prepared.map(({attachmentId}) => ({transactionId, attachmentId})));
-        this.logger.debug('Registered %d attachments for transaction %s', prepared.length, transactionId, {
-          transactionId,
-        });
+        this.logger.debug('Registered transaction attachments', {count: prepared.length});
       });
     } catch (error) {
       await this.cleanupStorageObjects(uploadedLocations);
       throw error;
     }
 
-    this.logger.info('Uploaded %d attachments for transaction %s', prepared.length, transactionId, {transactionId});
+    this.logger.info('Uploaded transaction attachments', {count: prepared.length});
 
     // Generate signed URLs for all uploaded files
     const {signedUrls} = await this.generateSignedUrls(
@@ -510,71 +501,24 @@ export class TransactionAttachmentHandler {
     userId: string,
     query: PaginationQuery = {},
   ): Promise<{attachments: AttachmentWithSignedUrl[]; totalCount: number}> {
-    const {ttl} = query;
-    const {from, limit} = getPaginationWindow(query);
-
-    const [totalCountResult, records] = await Promise.all([
-      db
-        .select({count: count()})
-        .from(attachments)
-        .innerJoin(transactionAttachments, eq(transactionAttachments.attachmentId, attachments.id))
-        .where(eq(attachments.ownerId, userId)),
-      db
-        .select({
-          id: attachments.id,
-          ownerId: attachments.ownerId,
-          fileName: attachments.fileName,
-          fileExtension: attachments.fileExtension,
-          contentType: attachments.contentType,
-          location: attachments.location,
-          createdAt: attachments.createdAt,
-        })
-        .from(attachments)
-        .innerJoin(transactionAttachments, eq(transactionAttachments.attachmentId, attachments.id))
-        .where(eq(attachments.ownerId, userId))
-        .offset(from)
-        .limit(limit),
-    ]);
-
-    const totalCount = totalCountResult[0]?.count ?? 0;
-
-    if (records.length === 0) {
-      this.logger.warn('No transaction attachments found for user %s', userId);
-      return {attachments: [], totalCount};
-    }
-
-    const {signedUrls} = await this.generateSignedUrls(
-      records.map(r => ({
-        attachmentId: r.id as TAttachment['id'],
-        objectStoreLocation: r.location,
-      })),
-      {ttl},
-    );
-
-    const result: AttachmentWithSignedUrl[] = records.map(r => ({
-      ...r,
-      id: r.id as TAttachment['id'],
-      signedUrl: signedUrls.get(r.id as TAttachment['id']) as TAttachmentWithUrl['signedUrl'],
-    }));
-
-    this.logger.info('Retrieved %d/%d transaction attachments for user %s', result.length, totalCount, userId);
-    return {attachments: result, totalCount};
+    return this.listAttachments(userId, query);
   }
 
-  /**
-   * Find all attachments for a specific transaction (paginated).
-   */
   async findAttachmentsByTransactionId(
     userId: string,
     transactionId: string,
     query: PaginationQuery = {},
   ): Promise<{attachments: AttachmentWithSignedUrl[]; totalCount: number}> {
+    return this.listAttachments(userId, query, transactionId);
+  }
+
+  private async listAttachments(userId: string, query: PaginationQuery, transactionId?: string) {
     const {ttl} = query;
     const {from, limit} = getPaginationWindow(query);
 
     const ownerAndTransaction = and(
       eq(attachments.ownerId, userId),
-      eq(transactionAttachments.transactionId, transactionId),
+      transactionId === undefined ? undefined : eq(transactionAttachments.transactionId, transactionId),
     );
 
     const [totalCountResult, records] = await Promise.all([
@@ -596,6 +540,7 @@ export class TransactionAttachmentHandler {
         .from(attachments)
         .innerJoin(transactionAttachments, eq(transactionAttachments.attachmentId, attachments.id))
         .where(ownerAndTransaction)
+        .orderBy(attachments.createdAt, attachments.id, transactionAttachments.transactionId)
         .offset(from)
         .limit(limit),
     ]);
@@ -603,7 +548,7 @@ export class TransactionAttachmentHandler {
     const totalCount = totalCountResult[0]?.count ?? 0;
 
     if (records.length === 0) {
-      this.logger.warn('No attachments found for transaction %s (user %s)', transactionId, userId);
+      this.logger.warn('No attachments found for transaction');
       return {attachments: [], totalCount};
     }
 
@@ -621,7 +566,7 @@ export class TransactionAttachmentHandler {
       signedUrl: signedUrls.get(r.id as TAttachment['id']) as TAttachmentWithUrl['signedUrl'],
     }));
 
-    this.logger.info('Retrieved %d/%d attachments for transaction %s', result.length, totalCount, transactionId);
+    this.logger.info('Retrieved attachments for transaction', {count: result.length, totalCount});
     return {attachments: result, totalCount};
   }
 
@@ -643,7 +588,7 @@ export class TransactionAttachmentHandler {
       .where(whereCondition);
 
     if (targets.length === 0) {
-      this.logger.warn('No attachments found to delete for transaction %s (user %s)', transactionId, userId);
+      this.logger.warn('No attachments found to delete for transaction');
       return 0;
     }
 
@@ -652,7 +597,7 @@ export class TransactionAttachmentHandler {
       targets.map(t => t.id),
     );
 
-    this.logger.info('Deleted %d attachments for transaction %s (user %s)', deletedCount, transactionId, userId);
+    this.logger.info('Deleted transaction attachments', {count: deletedCount});
     return deletedCount;
   }
 }

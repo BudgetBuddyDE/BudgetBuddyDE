@@ -67,4 +67,43 @@ describe('request cache', () => {
     await fetchWithCache('/value');
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
+
+  it.each(['before', 'after'] as const)('ignores a stale GET that finishes %s the fresh one', async order => {
+    vi.stubGlobal('window', {});
+    const old = Promise.withResolvers<Response>();
+    const fresh = Promise.withResolvers<Response>();
+    const send = vi
+      .fn()
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce(new Response())
+      .mockReturnValueOnce(fresh.promise);
+    vi.stubGlobal('fetch', send);
+    const first = fetchWithCache('/value');
+    await fetchWithCache('/value', {method: 'POST'});
+    const second = fetchWithCache('/value');
+    expect(send).toHaveBeenCalledTimes(3);
+    if (order === 'before') {
+      old.resolve(jsonResponse('old'));
+      await first;
+    }
+    const shared = fetchWithCache('/value');
+    fresh.resolve(jsonResponse('new'));
+    for (const reader of [second, shared]) expect(await (await reader).json()).toBe('new');
+    if (order === 'after') {
+      old.resolve(jsonResponse('old'));
+      await first;
+    }
+    expect(await (await fetchWithCache('/value')).json()).toBe('new');
+    expect(send).toHaveBeenCalledTimes(3);
+  });
+  it('retries a rejected shared GET', async () => {
+    vi.stubGlobal('window', {});
+    const error = new Error('offline');
+    const send = vi.fn().mockRejectedValueOnce(error).mockResolvedValueOnce(jsonResponse('retry'));
+    vi.stubGlobal('fetch', send);
+    const reads = [fetchWithCache('/x'), fetchWithCache('/x')];
+    await Promise.all(reads.map(read => expect(read).rejects.toBe(error)));
+    expect(await (await fetchWithCache('/x')).json()).toBe('retry');
+    expect(send).toHaveBeenCalledTimes(2);
+  });
 });

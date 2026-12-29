@@ -1,3 +1,4 @@
+import {createTheme, ThemeProvider} from '@mui/material/styles';
 import {render, screen} from '@testing-library/react';
 import {describe, expect, it} from 'vite-plus/test';
 
@@ -29,5 +30,20 @@ describe('FabContainer', () => {
     );
     expect(screen.getByText('First')).toBeInTheDocument();
     expect(screen.getByText('Second')).toBeInTheDocument();
+  });
+
+  it('uses the FAB layer from the theme', () => {
+    const theme = createTheme({zIndex: {fab: 1042}});
+    const {container} = render(
+      <ThemeProvider theme={theme}>
+        <FabContainer>
+          <button type="button">Action</button>
+        </FabContainer>
+      </ThemeProvider>,
+    );
+
+    const fabContainer = container.firstElementChild as HTMLElement;
+    expect(getComputedStyle(fabContainer).zIndex).toBe('1042');
+    expect(theme.zIndex.fab).toBeLessThan(theme.zIndex.modal);
   });
 });

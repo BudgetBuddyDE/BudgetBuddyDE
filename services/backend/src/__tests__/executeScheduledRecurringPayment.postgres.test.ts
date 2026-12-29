@@ -7,6 +7,7 @@ import {eq, inArray} from 'drizzle-orm';
 import {drizzle} from 'drizzle-orm/node-postgres';
 import {migrate} from 'drizzle-orm/node-postgres/migrator';
 import {Pool} from 'pg';
+import {removeTransaction} from '../domain/transaction';
 import {createTransactionFromRecurringPayment} from '../utils/createTransactionFromRecurringPayment';
 import {executeScheduledRecurringPayment} from '../utils/executeScheduledRecurringPayment';
 import {createPaymentSnapshot, hashPaymentSnapshot} from '../utils/recurringPaymentSnapshot';
@@ -22,6 +23,9 @@ vi.mock('../db', () => ({
   },
 }));
 
+const cleanup = vi.fn();
+vi.mock('../lib/attachment/service', () => ({getAttachmentService: () => ({cleanupDeletedAttachments: cleanup})}));
+vi.mock('../domain/cache', () => ({invalidateDomainMutation: vi.fn()}));
 const connectionString = process.env.RECURRING_PAYMENT_TEST_DATABASE_URL;
 const {user} = authSchema;
 const {categories, paymentMethods, recurringPayments, recurringPaymentExecutions, transactions} = backendSchema;
@@ -382,6 +386,35 @@ describe.skipIf(!connectionString)('scheduled recurring payments against Postgre
     expect((await recordsFor(second.ownerId)).executions).toHaveLength(1);
   });
 
+  it.each(['sequential', 'concurrent'])('cleans shared receipts only once for %s deletes', async mode => {
+    cleanup.mockClear();
+    const payment = await createPayment();
+    const {ownerId} = payment;
+    const first = await createTransactionFromRecurringPayment(payment, processedAt);
+    const second = await createTransactionFromRecurringPayment(payment, processedAt);
+    const {attachments, transactionAttachments} = backendSchema;
+    const location = randomUUID();
+    const [file] = await database
+      .insert(attachments)
+      .values({ownerId, fileName: 'test.png', fileExtension: 'png', contentType: 'image/png', location})
+      .returning();
+    await database
+      .insert(transactionAttachments)
+      .values([first, second].map(row => ({transactionId: row.id, attachmentId: file.id})));
+    expect((await removeTransaction('another-owner', first.id)).status).toBe(404);
+    if (mode === 'concurrent') {
+      const results = await Promise.all([first, second].map(row => removeTransaction(ownerId, row.id)));
+      expect(results.map(r => r.status)).toEqual([200, 200]);
+    } else {
+      expect((await removeTransaction(ownerId, first.id)).status).toBe(200);
+      expect(await database.select().from(attachments).where(eq(attachments.id, file.id))).toHaveLength(1);
+      expect(cleanup).not.toHaveBeenCalled();
+      expect((await removeTransaction(ownerId, second.id)).status).toBe(200);
+    }
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(await database.select().from(attachments).where(eq(attachments.id, file.id))).toHaveLength(0);
+    expect(cleanup).toHaveBeenCalledWith([{id: file.id, location}]);
+  });
   it('keeps manual extra bookings independent before and after automatic execution', async () => {
     const payment = await createPayment();
     await createTransactionFromRecurringPayment(payment, processedAt);

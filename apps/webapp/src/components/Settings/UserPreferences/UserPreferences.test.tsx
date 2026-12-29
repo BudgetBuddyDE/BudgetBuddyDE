@@ -1,12 +1,13 @@
 import {NextIntlClientProvider} from 'next-intl';
 import {describe, expect, it, vi} from 'vite-plus/test';
 import messages from '@/i18n/messages/en-US.json';
+import {apiClient} from '@/test/mocks/apiClient';
 import {fireEvent, render, screen, waitFor} from '@/test/testing-library';
 import {UserPreferences} from './UserPreferences';
 
-const {get, update, showSnackbar} = vi.hoisted(() => ({get: vi.fn(), update: vi.fn(), showSnackbar: vi.fn()}));
+const {get, update} = apiClient.backend.preference;
+const showSnackbar = vi.hoisted(() => vi.fn());
 
-vi.mock('@/apiClient', () => ({apiClient: {backend: {preference: {get, update}}}}));
 vi.mock('@/components/Snackbar', () => ({useSnackbarContext: () => ({showSnackbar})}));
 
 describe('UserPreferences', () => {

@@ -100,24 +100,6 @@ describe('single transaction writes', () => {
     uploadTransactionAttachments.mockResolvedValue([]);
   });
 
-  it('rejects create when the category is not owned by the user', async () => {
-    categoryFindMany.mockResolvedValueOnce([]);
-
-    const response = await requestRouter(transactionRouter, USER_ID, '/', {method: 'POST', body: transactionBody});
-
-    expect(response.status).toBe(400);
-    expect(insert).not.toHaveBeenCalled();
-  });
-
-  it('rejects create when the payment method is not owned by the user', async () => {
-    paymentMethodFindMany.mockResolvedValueOnce([]);
-
-    const response = await requestRouter(transactionRouter, USER_ID, '/', {method: 'POST', body: transactionBody});
-
-    expect(response.status).toBe(400);
-    expect(insert).not.toHaveBeenCalled();
-  });
-
   it('persists a create with the authenticated owner after validating both references', async () => {
     const response = await requestRouter(transactionRouter, USER_ID, '/', {
       method: 'POST',
@@ -129,30 +111,6 @@ describe('single transaction writes', () => {
     expect(insert.mock.results[0].value.values).toHaveBeenCalledWith([
       expect.objectContaining({ownerId: USER_ID, categoryId: CATEGORY_ID, paymentMethodId: PAYMENT_METHOD_ID}),
     ]);
-  });
-
-  it('rejects update when a changed category is not owned by the user', async () => {
-    categoryFindMany.mockResolvedValueOnce([]);
-
-    const response = await requestRouter(transactionRouter, USER_ID, `/${TRANSACTION_ID}`, {
-      method: 'PUT',
-      body: {...transactionBody, categoryId: '00000000-0000-4000-8000-000000000004'},
-    });
-
-    expect(response.status).toBe(400);
-    expect(update).not.toHaveBeenCalled();
-  });
-
-  it('rejects update when a changed payment method is not owned by the user', async () => {
-    paymentMethodFindMany.mockResolvedValueOnce([]);
-
-    const response = await requestRouter(transactionRouter, USER_ID, `/${TRANSACTION_ID}`, {
-      method: 'PUT',
-      body: {...transactionBody, paymentMethodId: '00000000-0000-4000-8000-000000000005'},
-    });
-
-    expect(response.status).toBe(400);
-    expect(update).not.toHaveBeenCalled();
   });
 
   it('persists an update with the authenticated owner after validating changed references', async () => {

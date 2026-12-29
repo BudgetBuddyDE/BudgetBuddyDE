@@ -202,7 +202,9 @@ export function createApp(): Express {
 let scheduledJob: ReturnType<typeof cron.schedule> | undefined;
 
 async function stopServer(server: Server, signal: NodeJS.Signals): Promise<void> {
-  logger.info('Received %s, shutting down gracefully', signal);
+  logger.info(
+    signal === 'SIGINT' ? 'Received SIGINT. Shutting down gracefully' : 'Received SIGTERM. Shutting down gracefully',
+  );
   scheduledJob?.stop();
   const closed = new Promise<void>(resolve => server.close(() => resolve()));
   await closed;
@@ -217,33 +219,22 @@ async function stopServer(server: Server, signal: NodeJS.Signals): Promise<void>
 export function startServer(): Server {
   const app = createApp();
   const server = app.listen(config.port, () => {
-    const options = {
-      'Application Name': config.service,
-      'Application Version': config.version,
-      'Runtime Environment': config.runtime,
-      'Node Version': process.version,
-      'Log Level': config.log.level,
-      'Server Port': config.port,
-      'Trusted Origins': JSON.stringify(config.cors.origin),
-    };
-    logger.info('%s is available under http://localhost:%d', config.service, config.port, {...options});
+    logger.info('Backend service is available', {
+      port: config.port,
+      nodeVersion: process.version,
+      logLevel: config.log.level,
+    });
 
     const recurringPaymentsJob = config.jobs.recurringPayments;
     scheduledJob = cron.schedule(recurringPaymentsJob.schedule, processRecurringPayments, {
       name: recurringPaymentsJob.name,
       timezone: recurringPaymentsJob.timezone,
     });
-    logger.info(
-      'Scheduled job "%s" with schedule "%s" (%s timezone)',
-      recurringPaymentsJob.name,
-      recurringPaymentsJob.schedule,
-      recurringPaymentsJob.timezone,
-      {
-        job: recurringPaymentsJob.name,
-        schedule: recurringPaymentsJob.schedule,
-        timezone: recurringPaymentsJob.timezone,
-      },
-    );
+    logger.info('Scheduled recurring payments job', {
+      job: recurringPaymentsJob.name,
+      schedule: recurringPaymentsJob.schedule,
+      timezone: recurringPaymentsJob.timezone,
+    });
   });
 
   const shutdown = (signal: NodeJS.Signals) => {

@@ -20,7 +20,12 @@ export function logRequest(req: Request, res: Response, next: NextFunction) {
           req.originalUrl,
         )?.[0] ?? '';
       const pattern = typeof req.route?.path === 'string' ? req.route.path : '';
-      const route = pattern.startsWith('/api/') ? pattern : base + (pattern === '/' ? '' : pattern);
+      const route =
+        pattern === '/api/auth/{*splat}'
+          ? '/api/auth'
+          : pattern.startsWith('/api/')
+            ? pattern
+            : base + (pattern === '/' ? '' : pattern);
 
       const level = responseCode >= 500 ? 'error' : responseCode >= 400 ? 'warn' : 'debug';
       requestLogger[level](aborted ? 'Request aborted' : 'Request completed', {

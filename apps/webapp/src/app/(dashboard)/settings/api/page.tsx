@@ -20,7 +20,7 @@ export default function ApiAndMcpPage() {
       </Grid>
 
       <Grid size={{xs: 12, md: 8.5}}>
-        <Stack spacing={2}>
+        <Stack spacing={2} sx={{pb: {xs: 12, md: 0}}}>
           <PathnameErrorBoundary>
             <React.Suspense fallback={<CircularProgress />}>
               <ApiKeyTable />

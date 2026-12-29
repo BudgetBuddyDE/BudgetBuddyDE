@@ -15,7 +15,7 @@ export class AttachmentCache {
   private readonly namespace: string;
 
   constructor() {
-    this.logger = logger.child({module: 'Cache'});
+    this.logger = logger.child({module: 'cache.attachments'});
     this.redisClient = config.redis.url ? getRedisClient() : null;
     this.namespace = config.attachments.cacheNamespace;
   }
@@ -34,7 +34,7 @@ export class AttachmentCache {
       this.logger.debug('Attachment cache updated');
       return result;
     } catch (error) {
-      this.logger.error('SetCacheError', error instanceof Error ? error : new Error(String(error)));
+      this.logger.error('Attachment cache write failed', error);
       return 'ERROR';
     }
   }
@@ -44,10 +44,10 @@ export class AttachmentCache {
     try {
       key = this.getKey(key);
       const result = await this.redisClient.get(key);
-      this.logger.debug('Attachment cache lookup',{cache:result?'hit':'miss'});
+      this.logger.debug('Attachment cache lookup', {cache: result ? 'hit' : 'miss'});
       return result as Result | null;
     } catch (error) {
-      this.logger.error('GetCacheError', error instanceof Error ? error : new Error(String(error)));
+      this.logger.error('Attachment cache lookup failed', error);
       return null;
     }
   }
@@ -60,7 +60,7 @@ export class AttachmentCache {
       this.logger.debug('Attachment cache invalidated');
       return result;
     } catch (error) {
-      this.logger.error('DeleteCacheError', error instanceof Error ? error : new Error(String(error)));
+      this.logger.error('Attachment cache invalidation failed', error);
       return 0;
     }
   }
@@ -93,7 +93,7 @@ export class AttachmentCache {
       });
       return result;
     } catch (error) {
-      this.logger.error('GetCacheError', error instanceof Error ? error : new Error(String(error)));
+      this.logger.error('Attachment cache bulk lookup failed', error);
       return new Map();
     }
   }
@@ -110,7 +110,7 @@ export class AttachmentCache {
       }
       await pipeline.exec();
     } catch (error) {
-      this.logger.error('SetCacheError', error instanceof Error ? error : new Error(String(error)));
+      this.logger.error('Attachment cache bulk write failed', error);
     }
   }
 }

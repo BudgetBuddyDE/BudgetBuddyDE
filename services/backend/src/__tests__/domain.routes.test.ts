@@ -22,6 +22,8 @@ const {chain} = vi.hoisted(() => ({
     limit: vi.fn(),
     groupBy: vi.fn(),
     orderBy: vi.fn(),
+    for: vi.fn(),
+    innerJoin: vi.fn(),
     leftJoin: vi.fn(),
   },
 }));
@@ -151,6 +153,7 @@ for (const entity of entities) {
       expect(sql.params).toContain(ID);
     });
     it.each(['PUT', 'DELETE'] as const)('returns 404 for missing %s targets', async method => {
+      chain.for.mockResolvedValueOnce([]);
       mocks.chain.returning.mockResolvedValueOnce([]);
       const response = await requestRouter(entity.router, OWNER, `/${ID}`, {
         method,
@@ -159,6 +162,9 @@ for (const entity of entities) {
       expect(response.status).toBe(404);
     });
     it('deletes only an owned record', async () => {
+      chain.for.mockResolvedValueOnce([{id: ID}]).mockResolvedValueOnce([]);
+      chain.innerJoin.mockReturnThis();
+      chain.orderBy.mockReturnThis();
       expect((await requestRouter(entity.router, OWNER, `/${ID}`, {method: 'DELETE'})).status).toBe(200);
       const sql = new PgDialect().sqlToQuery(mocks.chain.where.mock.calls[0][0]);
       expect(sql.params).toEqual([OWNER, ID]);
@@ -319,23 +325,27 @@ describe('relational transaction and recurring payment ownership', () => {
         expect(mocks.db.transaction).not.toHaveBeenCalled();
       },
     );
-    it(`${entity.name} rejects replacement references in update and batch update`, async () => {
-      mocks.db.query[entity.name].findMany.mockResolvedValue([{id: ID}]);
-      mocks.db.query.categories.findMany.mockResolvedValue([]);
-      expect((await requestRouter(entity.router, OWNER, `/${ID}`, {method: 'PUT', body: entity.body})).status).toBe(
-        400,
-      );
-      expect(
-        (
-          await requestRouter(entity.router, OWNER, '/batch', {
-            method: 'PUT',
-            body: {updates: [{id: ID, data: {categoryId: CATEGORY}}]},
-          })
-        ).status,
-      ).toBe(400);
-      expect(mocks.db.update).not.toHaveBeenCalled();
-      expect(mocks.db.transaction).not.toHaveBeenCalled();
-    });
+    it.each(['categories', 'paymentMethods'] as const)(
+      `${entity.name} rejects foreign %s on update and batch update`,
+      async relation => {
+        mocks.db.query[entity.name].findMany.mockResolvedValue([{id: ID}]);
+        mocks.db.query[relation].findMany.mockResolvedValue([]);
+        const data = relation === 'categories' ? {categoryId: CATEGORY} : {paymentMethodId: PAYMENT};
+        expect((await requestRouter(entity.router, OWNER, `/${ID}`, {method: 'PUT', body: entity.body})).status).toBe(
+          400,
+        );
+        expect(
+          (
+            await requestRouter(entity.router, OWNER, '/batch', {
+              method: 'PUT',
+              body: {updates: [{id: ID, data}]},
+            })
+          ).status,
+        ).toBe(400);
+        expect(mocks.db.update).not.toHaveBeenCalled();
+        expect(mocks.db.transaction).not.toHaveBeenCalled();
+      },
+    );
   }
   it('returns transaction details when attachment retrieval fails', async () => {
     mocks.attachments.findAttachmentsByTransactionId.mockRejectedValueOnce(new Error('storage unavailable'));

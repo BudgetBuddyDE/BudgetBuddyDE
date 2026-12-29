@@ -2,6 +2,18 @@ import {defineConfig, mergeConfig} from 'vite-plus';
 import baseConfig from '../../vite.shared';
 import react from '@vitejs/plugin-react';
 
+// These suites replace shared UI modules or install server globals. Keep their
+// module registries private without isolating the entire component suite.
+const isolatedSuites = [
+  'src/proxy.test.ts',
+  'src/**/AllAttachmentsClient.test.tsx',
+  'src/**/ApiKeyTable.test.tsx',
+  'src/**/UserPreferences.test.tsx',
+  'src/**/TransactionAttachments.test.tsx',
+  'src/**/useTransactionAttachments.test.tsx',
+  'src/**/RecurringPaymentTable.test.tsx',
+  'src/**/RecurringPaymentOccurrenceTable.test.tsx',
+];
 export default mergeConfig(
   baseConfig,
   defineConfig({
@@ -13,7 +25,10 @@ export default mergeConfig(
     },
     plugins: [react()],
     test: {
-      name: 'webapp',
+      projects: [
+        {extends: true, test: {name: 'webapp', exclude: ['**/build/**', '**/node_modules/**', ...isolatedSuites]}},
+        {extends: true, test: {name: 'webapp-isolated', include: isolatedSuites, isolate: true}},
+      ],
       // happy-dom is significantly faster than jsdom for environment setup
       // and DOM operations while remaining fully compatible with @testing-library/react
       environment: 'happy-dom',

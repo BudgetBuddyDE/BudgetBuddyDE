@@ -175,4 +175,26 @@ describe('api-key-client example', () => {
     expect(firstRequest.headers).toBeInstanceOf(Headers);
     expect((firstRequest.headers as Headers).get('x-api-key')).toBe('bb-test-key');
   });
+  it.each(['0', '-1', 'abc'])('uses the default for invalid limit %s', limit => {
+    expect(
+      readConfigFromEnv({
+        BUDGETBUDDY_BACKEND_URL: 'https://backend.test',
+        BUDGETBUDDY_API_KEY: 'test',
+        BUDGETBUDDY_RESULT_LIMIT: limit,
+      }).limit,
+    ).toBe(5);
+  });
+  const config = {apiKey: 'test', backendUrl: 'https://backend.test', limit: 5};
+  const empty = () => jsonResponse({status: 200, data: [], totalCount: 0});
+  it('returns empty collections', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => empty());
+    await expect(fetchBudgetBuddyOverview(config)).resolves.toEqual({transactions: [], recurringPayments: []});
+  });
+  it.each([1, 2])('stops at failed request %i', async index => {
+    const send = vi.spyOn(globalThis, 'fetch');
+    if (index === 2) send.mockResolvedValueOnce(empty());
+    send.mockRejectedValue(new Error('offline'));
+    await expect(fetchBudgetBuddyOverview(config)).rejects.toThrow('offline');
+    expect(send).toHaveBeenCalledTimes(index);
+  });
 });

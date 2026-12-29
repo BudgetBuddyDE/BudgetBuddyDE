@@ -8,7 +8,6 @@ import {
   endOfDay,
   endOfMonth,
   endOfWeek,
-  isWithinInterval,
   startOfDay,
   startOfMonth,
   startOfWeek,
@@ -16,6 +15,7 @@ import {
 import {fromZonedTime, toZonedTime} from 'date-fns-tz';
 import type {IGetInsightsReportQuery} from '@budgetbuddyde/api/interfaces';
 import type {TInsightsReport} from '@budgetbuddyde/api/insights';
+import {calculateBudgetBalances, currentMonthPeriod} from '../budgetBalances';
 import {config} from '../../config';
 import {db} from '../../db';
 
@@ -59,15 +59,21 @@ export function periodFromQuery(query: IGetInsightsReportQuery): Period {
   return {from: toInstant(fromLocal, config.timezone), to: toInstant(toLocal, config.timezone)};
 }
 
+function calendarDays(period: Period) {
+  return differenceInCalendarDays(dateOnly(period.to, config.timezone), dateOnly(period.from, config.timezone)) + 1;
+}
+
 function previousPeriod(period: Period): Period {
-  const days = differenceInCalendarDays(period.to, period.from) + 1;
-  const to = addDays(period.from, -1);
-  return {from: addDays(to, -(days - 1)), to};
+  const start = dateOnly(period.from, config.timezone);
+  return {
+    from: toInstant(addDays(start, -calendarDays(period)), config.timezone),
+    to: new Date(period.from.getTime() - 1),
+  };
 }
 
 function resolveGranularity(query: IGetInsightsReportQuery, period: Period): Granularity {
   if (query.$granularity && query.$granularity !== 'auto') return query.$granularity;
-  const days = differenceInCalendarDays(period.to, period.from) + 1;
+  const days = calendarDays(period);
   return days <= 31 ? 'day' : days <= 180 ? 'week' : 'month';
 }
 
@@ -153,37 +159,14 @@ async function loadTransactions(ownerId: string, period: Period, query: IGetInsi
   });
 }
 
-export async function loadReportTransactions(ownerId: string, query: IGetInsightsReportQuery) {
-  return loadTransactions(ownerId, periodFromQuery(query), query);
-}
-
-export async function loadReportTransactionPage(
-  ownerId: string,
-  query: IGetInsightsReportQuery,
-  offset: number,
-  limit: number,
-) {
-  const period = periodFromQuery(query);
-  const conditions = [
-    eq(transactions.ownerId, ownerId),
-    gte(transactions.processedAt, period.from),
-    lte(transactions.processedAt, period.to),
-  ];
-  if (query.$categories?.length) conditions.push(inArray(transactions.categoryId, query.$categories));
-  if (query.$paymentMethods?.length) conditions.push(inArray(transactions.paymentMethodId, query.$paymentMethods));
-  return db.query.transactions.findMany({
-    where: and(...conditions),
-    orderBy: (fields, operators) => [operators.asc(fields.processedAt), operators.asc(fields.id)],
-    limit,
-    offset,
-    with: {category: true, paymentMethod: true},
-  });
-}
-
+// loadTransactions orders both periods by processedAt, then id.
 function bucketTransactions(items: ReportTransaction[], buckets: Bucket[]): ReportTransaction[][] {
-  return buckets.map(bucket =>
-    items.filter(transaction => isWithinInterval(transaction.processedAt, {start: bucket.from, end: bucket.to})),
-  );
+  let index = 0;
+  return buckets.map(bucket => {
+    const start = index;
+    while (index < items.length && items[index].processedAt <= bucket.to) index++;
+    return items.slice(start, index);
+  });
 }
 
 function categoryShape(category: ReportTransaction['category']): CategoryView {
@@ -256,12 +239,11 @@ export async function buildInsightsReport(ownerId: string, query: IGetInsightsRe
     entry.previous.push(transaction);
     categoriesById.set(transaction.category.id, entry);
   }
-  const categoryRows = [...categoriesById.values()].sort(
-    (a, b) => amountStats(b.current).expenses - amountStats(a.current).expenses,
-  );
+  const categoryRows = [...categoriesById.values()]
+    .map(row => ({category: row.category, now: amountStats(row.current), before: amountStats(row.previous)}))
+    .sort((a, b) => b.now.expenses - a.now.expenses);
   const categoriesResult = categoryRows.map(row => {
-    const now = amountStats(row.current);
-    const before = amountStats(row.previous);
+    const {now, before} = row;
     return {
       category: row.category,
       income: metric(now.income, comparison ? before.income : null),
@@ -296,9 +278,11 @@ export async function buildInsightsReport(ownerId: string, query: IGetInsightsRe
     });
   }
 
+  const currentByMethod = Map.groupBy(currentTransactions, item => item.paymentMethod.id);
+  const previousByMethod = Map.groupBy(previousTransactions, item => item.paymentMethod.id);
   const paymentRows = allPaymentMethods.map(paymentMethod => {
-    const nowItems = currentTransactions.filter(transaction => transaction.paymentMethod.id === paymentMethod.id);
-    const beforeItems = previousTransactions.filter(transaction => transaction.paymentMethod.id === paymentMethod.id);
+    const nowItems = currentByMethod.get(paymentMethod.id) ?? [];
+    const beforeItems = previousByMethod.get(paymentMethod.id) ?? [];
     const now = amountStats(nowItems);
     const before = amountStats(beforeItems);
     return {
@@ -328,11 +312,11 @@ export async function buildInsightsReport(ownerId: string, query: IGetInsightsRe
     receivers.set(transaction.receiver, entry);
   }
   const receiverRows = [...receivers.entries()]
-    .sort(([, left], [, right]) => amountStats(right.current).expenses - amountStats(left.current).expenses)
+    .map(([receiver, values]) => ({receiver, now: amountStats(values.current), previous: values.previous}))
+    .sort((a, b) => b.now.expenses - a.now.expenses)
     .slice(0, 10)
-    .map(([receiver, values]) => {
-      const now = amountStats(values.current);
-      const before = amountStats(values.previous);
+    .map(({receiver, now, previous}) => {
+      const before = amountStats(previous);
       return {
         receiver,
         expenses: metric(now.expenses, comparison ? before.expenses : null),
@@ -366,30 +350,12 @@ export async function buildInsightsReport(ownerId: string, query: IGetInsightsRe
 }
 
 async function buildCurrentBudgets(ownerId: string, period: Period): Promise<TInsightsReport['budgets']> {
-  const today = toZonedTime(new Date(), config.timezone);
-  const monthFrom = toInstant(startOfDay(startOfMonth(today)), config.timezone);
-  const monthTo = toInstant(endOfDay(endOfMonth(today)), config.timezone);
-  if (period.to < monthFrom || period.from > monthTo) return null;
-  const [budgetRows, monthTransactions] = await Promise.all([
-    db.query.budgets.findMany({
-      where: eq(budgets.ownerId, ownerId),
-      with: {categories: {with: {category: true}}},
-    }),
-    db.query.transactions.findMany({
-      where: and(
-        eq(transactions.ownerId, ownerId),
-        gte(transactions.processedAt, monthFrom),
-        lte(transactions.processedAt, monthTo),
-      ),
-    }),
-  ]);
-  return budgetRows.map(budget => {
-    const ids = new Set(budget.categories.map(category => category.categoryId));
-    const spent = monthTransactions.reduce((sum, transaction) => {
-      const applies = budget.type === 'i' ? ids.has(transaction.categoryId) : !ids.has(transaction.categoryId);
-      return applies ? sum - transaction.transferAmount : sum;
-    }, 0);
-    const netSpent = Math.max(0, spent);
+  const month = currentMonthPeriod();
+  if (period.to < month.from || period.from > month.to) return null;
+  const budgetRows = await db.query.budgets.findMany({where: eq(budgets.ownerId, ownerId), with: {categories: true}});
+  const balances = await calculateBudgetBalances(ownerId, budgetRows, month);
+  return budgetRows.map((budget, index) => {
+    const netSpent = balances[index];
     return {
       id: budget.id,
       name: budget.name,

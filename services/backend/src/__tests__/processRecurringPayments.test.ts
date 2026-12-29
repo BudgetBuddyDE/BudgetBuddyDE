@@ -16,7 +16,7 @@ vi.mock('../utils/executeScheduledRecurringPayment', () => ({
   executeScheduledRecurringPayment: createTransaction,
 }));
 
-vi.mock('../lib', () => ({logger: {info, error, debug: vi.fn()}}));
+vi.mock('../lib', () => ({logger: {child: () => ({info, error, debug: vi.fn()})}}));
 vi.mock('../middleware/cache.middleware', () => ({invalidateUserCaches}));
 
 import {processRecurringPayments} from '../jobs/processRecurringPayments';
@@ -103,8 +103,18 @@ describe('processRecurringPayments', () => {
     await processRecurringPayments();
 
     expect(invalidateUserCaches).toHaveBeenCalledTimes(2);
-    expect(invalidateUserCaches).toHaveBeenCalledWith('user-a', ['/api/transaction', '/api/budget', '/api/insights']);
-    expect(invalidateUserCaches).toHaveBeenCalledWith('user-b', ['/api/transaction', '/api/budget', '/api/insights']);
+    expect(invalidateUserCaches).toHaveBeenCalledWith('user-a', [
+      '/api/transaction',
+      '/api/budget',
+      '/api/insights',
+      '/api/category',
+    ]);
+    expect(invalidateUserCaches).toHaveBeenCalledWith('user-b', [
+      '/api/transaction',
+      '/api/budget',
+      '/api/insights',
+      '/api/category',
+    ]);
   });
 
   it('logs candidate query failures without rejecting the job', async () => {
@@ -114,7 +124,7 @@ describe('processRecurringPayments', () => {
     await expect(processRecurringPayments()).resolves.toBeUndefined();
 
     expect(createTransaction).not.toHaveBeenCalled();
-    expect(error).toHaveBeenCalledWith('Error processing recurring payments:', databaseError);
+    expect(error).toHaveBeenCalledWith('Error processing recurring payments', databaseError);
   });
 
   it('counts already executed occurrences as skipped without invalidating caches', async () => {
@@ -145,7 +155,12 @@ describe('processRecurringPayments', () => {
     await processRecurringPayments();
 
     expect(invalidateUserCaches).toHaveBeenCalledTimes(1);
-    expect(invalidateUserCaches).toHaveBeenCalledWith('user-c', ['/api/transaction', '/api/budget', '/api/insights']);
+    expect(invalidateUserCaches).toHaveBeenCalledWith('user-c', [
+      '/api/transaction',
+      '/api/budget',
+      '/api/insights',
+      '/api/category',
+    ]);
     expect(info).toHaveBeenLastCalledWith(expect.any(String), {
       scheduledFor: '2026-08-28',
       processedCount: 1,
@@ -189,10 +204,8 @@ describe('processRecurringPayments', () => {
     await processRecurringPayments();
 
     expect(createTransaction).toHaveBeenCalledTimes(11);
-    expect(error).toHaveBeenCalledWith(
-      'Failed to process recurring payment',
-      expect.any(Error),
-      expect.objectContaining({recurringPaymentId: 'daily-0', scheduledFor: '2026-08-28'}),
-    );
+    expect(error).toHaveBeenCalledWith('Failed to process recurring payment', expect.any(Error), {
+      scheduledFor: '2026-08-28',
+    });
   });
 });

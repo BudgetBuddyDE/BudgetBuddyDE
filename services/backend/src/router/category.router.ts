@@ -37,7 +37,7 @@ categoryRouter.post(
     const {source, target} = req.body;
     const sourceArray = Array.from(source);
 
-    logger.info(`Merging categories for user ${userId}: source=[${sourceArray.join(', ')}] -> target=${target}`);
+    logger.info('Merging categories', {count: sourceArray.length});
 
     if (source.has(target)) {
       ApiResponse.builder()
@@ -71,17 +71,18 @@ categoryRouter.post(
           .update(transactions)
           .set({categoryId: target})
           .where(and(eq(transactions.ownerId, userId), inArray(transactions.categoryId, sourceArray)))
-          .returning(),
+          .returning({id: transactions.id}),
         tx
           .update(recurringPayments)
           .set({categoryId: target})
           .where(and(eq(recurringPayments.ownerId, userId), inArray(recurringPayments.categoryId, sourceArray)))
-          .returning(),
+          .returning({id: recurringPayments.id}),
       ]);
 
-      logger.info(
-        `Updated ${updatedTransactions.length} transactions and ${updatedRecurringPayments.length} recurring payments to category ${target}`,
-      );
+      logger.info('Updated category assignments', {
+        transactionCount: updatedTransactions.length,
+        recurringPaymentCount: updatedRecurringPayments.length,
+      });
 
       // Handle budget categories: delete old, create new (avoiding duplicates)
       const deletedBudgetCategories = await tx
@@ -106,18 +107,20 @@ categoryRouter.post(
             .insert(budgetCategories)
             .values(budgetsNeedingTarget.map(budgetId => ({budgetId, categoryId: target})));
 
-          logger.info(
-            `Reassigned ${budgetsNeedingTarget.length} budgets to target category (${deletedBudgetCategories.length} entries deleted, ${existingBudgetIds.size} already had target)`,
-          );
+          logger.info('Reassigned budgets to target category', {
+            count: budgetsNeedingTarget.length,
+            deletedCount: deletedBudgetCategories.length,
+            skippedCount: existingBudgetIds.size,
+          });
         } else {
-          logger.info(`All ${affectedBudgetIds.length} affected budgets already have target category assigned`);
+          logger.info('Budgets already have target category assigned', {count: affectedBudgetIds.length});
         }
       }
 
       // Delete source categories
       await tx.delete(categories).where(and(eq(categories.ownerId, userId), inArray(categories.id, sourceArray)));
 
-      logger.info(`Successfully merged ${sourceArray.length} categories into ${target}`);
+      logger.info('Merged categories', {count: sourceArray.length});
     });
 
     ApiResponse.builder<{source: string[]; target: string}>()

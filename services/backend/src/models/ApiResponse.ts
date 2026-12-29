@@ -15,12 +15,7 @@ type BaseProperties<T> = {
  * Represents the response from an API.
  * @template T - The type of data in the response.
  */
-export type TApiResponse<T> = (BaseProperties<T> & {
-  status: 200 | HTTPStatusCode.OK;
-}) &
-  (BaseProperties<T> & {
-    status: number | HTTPStatusCode;
-  });
+export type TApiResponse<T> = BaseProperties<T> & {status: number};
 
 /**
  * Represents an API response.
@@ -55,8 +50,7 @@ export class ApiResponse<T> {
   public totalCount: number | undefined = undefined;
   public data: T | null = null;
   public error: string | null = null;
-  public from: 'db' | 'cache' | null = null;
-  private constructor() {}
+  public from: TApiResponse<T>['from'] | null = null;
 
   /**
    * Creates a new instance of ApiResponseBuilder.
@@ -76,7 +70,6 @@ export class ApiResponse<T> {
  * @template T - The type of the data in the response.
  */
 export class ApiResponseBuilder<T> {
-  // @ts-expect-error can be private, because it can be accessed via the build method
   private responseBody = new ApiResponse<T>();
   private res: Response | null = null;
 
@@ -144,7 +137,7 @@ export class ApiResponseBuilder<T> {
   }
 
   public fromError(error: Error): ApiResponseBuilder<T> {
-    logger.error('Request failed', error);
+    logger.error('Request failed', error, {module: 'request'});
 
     if (error instanceof NotFoundError) {
       return this.withStatus(HTTPStatusCode.NOT_FOUND).withMessage(error.message);
@@ -170,10 +163,7 @@ export class ApiResponseBuilder<T> {
 
     this.res = (this.res || response) as Response;
 
-    if (!this.responseBody.from) delete this.responseBody.from;
-    if (!this.responseBody.message) delete this.responseBody.message;
-    if (!this.responseBody.error) delete this.responseBody.error;
-    this.res.status(this.responseBody.status).json(this.build()).end();
+    this.res.status(this.responseBody.status).json(normalizeResponse(this.build())).end();
   }
 }
 
@@ -181,4 +171,12 @@ export class ApiResponseBuilder<T> {
 function isUniqueViolation(error: Error): boolean {
   const code = (error as {code?: unknown}).code ?? (error.cause as {code?: unknown} | undefined)?.code;
   return code === '23505';
+}
+
+/** Matches the existing REST wire representation without requiring an HTTP response. */
+export function normalizeResponse<T>(response: ApiResponse<T>): ApiResponse<T> {
+  if (!response.message) delete (response as Partial<ApiResponse<T>>).message;
+  if (!response.error) delete (response as Partial<ApiResponse<T>>).error;
+  if (!response.from) delete (response as Partial<ApiResponse<T>>).from;
+  return response;
 }

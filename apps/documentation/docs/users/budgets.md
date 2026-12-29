@@ -1,10 +1,10 @@
 ---
 title: Budgets
-description: Set monthly income and expense goals across categories.
+description: Track monthly net spending across categories.
 icon: Target
 ---
 
-Budgets are monthly goals. Each budget pairs a target amount with one or more categories and a type. BudgetBuddyDE compares your recorded transactions with the target for the current month.
+Budgets are monthly goals. Each budget pairs a target amount with a category selection and a type. BudgetBuddyDE compares your recorded transactions with the target for the current month.
 
 ## Create a budget
 
@@ -15,14 +15,14 @@ Open the **Budget** view under **Dashboard** and select **Create budget**.
 | **Type**          | **Include** counts the selected categories. **Exclude** counts all other categories. |
 | **Name**          | Required. Up to 32 characters.                                                       |
 | **Budget amount** | The target for one month. The amount cannot be negative.                             |
-| **Categories**    | Required. One or more categories. A category can be part of multiple budgets.        |
+| **Categories**    | A category can be part of multiple budgets.                                          |
 | **Description**   | Optional free-text note.                                                             |
 
 ## How BudgetBuddyDE evaluates budgets
 
 - Progress is the net spending in the applicable categories. Expenses increase progress and income reduces it.
-- An **Include** budget uses the selected categories. An **Exclude** budget uses all other categories.
-- Transactions dated in the current calendar month are included, including future-dated transactions in that month.
+- An **Include** budget uses the selected categories. An **Exclude** budget uses all other categories. If the selection is empty, **Include** counts no categories and **Exclude** counts all categories.
+- BudgetBuddyDE uses the instance time zone to determine the current calendar month. It counts all transactions dated in that month, including future-dated transactions.
 - The displayed progress does not go below zero. The list marks a budget as over budget when progress exceeds the target.
 - Select a budget row to view the matching transactions for the current month.
 

@@ -1,30 +1,20 @@
 import type {TCategoryVH} from '@budgetbuddyde/api/category';
 import type {TPaymentMethodVH} from '@budgetbuddyde/api/paymentMethod';
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vite-plus/test';
+import {afterEach, beforeEach, describe, expect, it} from 'vite-plus/test';
+import {apiClient} from '@/test/mocks/apiClient';
 import {composedChartMock} from '@/test/mocks/charts';
 import {navigationMock} from '@/test/mocks/navigation';
 import {cleanup, fireEvent, render, screen, waitFor} from '@/test/testing-library';
 import {buildReport, buildTransaction, categoryOption, paymentMethodOption} from '../InsightsReport.fixtures';
 import {InsightsReportDashboard} from './InsightsReportDashboard';
 
-const {getReportMock, transactionGetAllMock, categoryValueHelpMock, paymentMethodValueHelpMock} = vi.hoisted(() => ({
-  getReportMock: vi.fn(),
-  transactionGetAllMock: vi.fn(),
-  categoryValueHelpMock: vi.fn(),
-  paymentMethodValueHelpMock: vi.fn(),
-}));
+const {
+  insights: {getReport: getReportMock},
+  transaction: {getAll: transactionGetAllMock},
+  category: {getValueHelp: categoryValueHelpMock},
+  paymentMethod: {getValueHelp: paymentMethodValueHelpMock},
+} = apiClient.backend;
 const replaceMock = navigationMock.router.replace;
-
-vi.mock('@/apiClient', () => ({
-  apiClient: {
-    backend: {
-      category: {getValueHelp: categoryValueHelpMock},
-      paymentMethod: {getValueHelp: paymentMethodValueHelpMock},
-      insights: {getReport: getReportMock},
-      transaction: {getAll: transactionGetAllMock},
-    },
-  },
-}));
 
 const categories: TCategoryVH[] = [categoryOption('cat-1', 'Food'), categoryOption('cat-2', 'Rent')];
 const paymentMethods: TPaymentMethodVH[] = [paymentMethodOption('pm-1', 'Card'), paymentMethodOption('pm-2', 'Cash')];

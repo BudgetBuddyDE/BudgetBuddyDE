@@ -147,3 +147,15 @@ it('rejects foreign budget categories before opening a transaction', async () =>
   expect(mocks.db.transaction).not.toHaveBeenCalled();
   expect(mocks.invalidate).not.toHaveBeenCalled();
 });
+
+it.each([
+  ['e', 500],
+  ['i', 0],
+])('computes empty %s lists consistently', async (type, expected) => {
+  db.query.budgets.findFirst.mockResolvedValue({id: ID, type, categories: []});
+  chain.groupBy.mockResolvedValue([
+    {categoryId: CATEGORY, balance: -600},
+    {categoryId: ID, balance: 100},
+  ]);
+  expect(await budgetDomain.get(OWNER, ID)).toMatchObject({data: {balance: expected}});
+});
