@@ -1,6 +1,7 @@
 import {mock, type AnyMock} from './mock';
 
 type AttachmentServiceMock = {
+  cleanupDeletedAttachments: AnyMock;
   verifyOwnership: AnyMock;
   generateSignedUrl: AnyMock;
   generateSignedUrls: AnyMock;
@@ -13,6 +14,7 @@ type AttachmentServiceMock = {
 
 /** Instance methods used by the shared attachment service across all tests. */
 export const attachmentService: AttachmentServiceMock = {
+  cleanupDeletedAttachments: mock(),
   verifyOwnership: mock(),
   generateSignedUrl: mock(),
   generateSignedUrls: mock(),

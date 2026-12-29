@@ -71,12 +71,12 @@ categoryRouter.post(
           .update(transactions)
           .set({categoryId: target})
           .where(and(eq(transactions.ownerId, userId), inArray(transactions.categoryId, sourceArray)))
-          .returning(),
+          .returning({id: transactions.id}),
         tx
           .update(recurringPayments)
           .set({categoryId: target})
           .where(and(eq(recurringPayments.ownerId, userId), inArray(recurringPayments.categoryId, sourceArray)))
-          .returning(),
+          .returning({id: recurringPayments.id}),
       ]);
 
       logger.info('Updated category assignments', {

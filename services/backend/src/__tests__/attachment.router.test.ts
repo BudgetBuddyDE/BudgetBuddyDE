@@ -1,4 +1,5 @@
 import {attachmentService} from './mocks/attachment';
+import {invalidateUserCaches} from './mocks/cache';
 import {logger} from './mocks/logger';
 import {requestRouter} from './router.test-utils';
 import {attachmentRouter} from '../router/attachment.router';
@@ -51,10 +52,12 @@ it.each([
 it('deletes only the owner supplied to the service', async () => {
   expect((await requestRouter(attachmentRouter, 'owner', `/${ID}`, {method: 'DELETE'})).status).toBe(200);
   expect(service.deleteAttachments).toHaveBeenCalledWith('owner', [ID]);
+  expect(invalidateUserCaches).toHaveBeenCalledWith('owner', ['/api/transaction']);
 });
 it('returns 404 when deletion finds no owned attachment', async () => {
   service.deleteAttachments.mockResolvedValueOnce(0);
   expect((await requestRouter(attachmentRouter, 'owner', `/${ID}`, {method: 'DELETE'})).status).toBe(404);
+  expect(invalidateUserCaches).not.toHaveBeenCalled();
 });
 it('rejects malformed IDs and TTLs before accessing storage', async () => {
   expect((await requestRouter(attachmentRouter, 'owner', '/bad', {method: 'GET'})).status).toBe(400);

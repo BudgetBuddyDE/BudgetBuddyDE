@@ -1,4 +1,3 @@
-import type {TUserID} from '@budgetbuddyde/api';
 import {SignedAttachmentUrlTTL, type TAttachmentWithUrl} from '@budgetbuddyde/api/attachment';
 import {TransactionSchemas, transactionReceiverView, transactions} from '@budgetbuddyde/db/backend';
 import {and, eq} from 'drizzle-orm';
@@ -8,14 +7,14 @@ import multer from 'multer';
 import z from 'zod';
 import {config} from '../config';
 import {db} from '../db';
-import {executeDomain} from '../domain/response';
-import {logger} from '../lib';
-import {ApiResponse, HTTPStatusCode} from '../models';
 import {applyBatchUpdates, createBatchSchema, hasAllOwnedIds, ownedIdsFinder, updateBatchSchema} from './batch';
+import {ownsPaymentReferences} from '../domain/paymentReferences';
+import {executeDomain} from '../domain/response';
 import {
   createTransaction,
   getTransaction,
   listTransactions,
+  mapAttachmentWithUrl,
   listTransactionAttachments,
   updateTransaction,
   removeTransaction,
@@ -24,7 +23,10 @@ import {
   transactionUpdateSchema,
   transactionAttachmentsQuerySchema,
 } from '../domain/transaction';
+import {logger} from '../lib';
 import {TransactionAttachmentHandler} from '../lib/attachment';
+import {getAttachmentService} from '../lib/attachment/service';
+import {ApiResponse, HTTPStatusCode} from '../models';
 
 export const transactionRouter = Router();
 const upload = multer({
@@ -66,12 +68,6 @@ const uploadTransactionFiles: RequestHandler[] = [
   verifyUploadedFilesSize,
 ];
 const attachmentLogger = logger.child({module: 'transactions.attachments'});
-let attachmentService: TransactionAttachmentHandler | undefined;
-
-function getAttachmentService(): TransactionAttachmentHandler {
-  attachmentService ??= new TransactionAttachmentHandler(config.getRequiredObjectStorageConfig().bucketName);
-  return attachmentService;
-}
 
 const isAllowedAttachmentFile = (file: Express.Multer.File): boolean => {
   const isAllowed =
@@ -83,26 +79,6 @@ const isAllowedAttachmentFile = (file: Express.Multer.File): boolean => {
     TransactionAttachmentHandler.hasValidImageSignature(file.buffer, TransactionAttachmentHandler.resolveMimeType(file))
   );
 };
-
-const mapAttachmentWithUrl = (attachment: {
-  id: string;
-  ownerId: string;
-  fileName: string;
-  fileExtension: string;
-  contentType: string;
-  location: string;
-  createdAt: Date;
-  signedUrl: TAttachmentWithUrl['signedUrl'];
-}): TAttachmentWithUrl => ({
-  id: attachment.id as TAttachmentWithUrl['id'],
-  ownerId: attachment.ownerId as TUserID,
-  fileName: attachment.fileName,
-  fileExtension: attachment.fileExtension,
-  contentType: attachment.contentType as TAttachmentWithUrl['contentType'],
-  location: attachment.location,
-  signedUrl: attachment.signedUrl,
-  createdAt: attachment.createdAt.toISOString(),
-});
 
 transactionRouter.get('/receiver', async (req, res) => {
   const userId = req.context.user?.id;
@@ -249,13 +225,7 @@ transactionRouter.post(
       return;
     }
 
-    const categoryIds = [...new Set(req.body.map(body => body.categoryId))];
-    const paymentMethodIds = [...new Set(req.body.map(body => body.paymentMethodId))];
-    const [categoriesOwned, paymentMethodsOwned] = await Promise.all([
-      hasAllOwnedIds(userId, categoryIds, ownedIdsFinder(db.query.categories)),
-      hasAllOwnedIds(userId, paymentMethodIds, ownedIdsFinder(db.query.paymentMethods)),
-    ]);
-    if (!categoriesOwned || !paymentMethodsOwned) {
+    if (!(await ownsPaymentReferences(userId, req.body))) {
       ApiResponse.builder()
         .withStatus(HTTPStatusCode.BAD_REQUEST)
         .withMessage('One or more referenced categories or payment methods are invalid')
@@ -306,16 +276,12 @@ transactionRouter.put(
 
     const updates = req.body.updates as Array<{id: string; data: z.infer<typeof TransactionSchemas.update>}>;
     const ids = updates.map(update => update.id);
-    const categoryIds = [
-      ...new Set(updates.flatMap(update => (update.data.categoryId ? [update.data.categoryId] : []))),
-    ];
-    const paymentMethodIds = [
-      ...new Set(updates.flatMap(update => (update.data.paymentMethodId ? [update.data.paymentMethodId] : []))),
-    ];
-    const [owned, categoriesOwned, paymentMethodsOwned] = await Promise.all([
+    const [owned, referencesOwned] = await Promise.all([
       hasAllOwnedIds(userId, ids, ownedIdsFinder(db.query.transactions)),
-      hasAllOwnedIds(userId, categoryIds, ownedIdsFinder(db.query.categories)),
-      hasAllOwnedIds(userId, paymentMethodIds, ownedIdsFinder(db.query.paymentMethods)),
+      ownsPaymentReferences(
+        userId,
+        updates.map(update => update.data),
+      ),
     ]);
     if (!owned) {
       ApiResponse.builder()
@@ -324,7 +290,7 @@ transactionRouter.put(
         .buildAndSend(res);
       return;
     }
-    if (!categoriesOwned || !paymentMethodsOwned) {
+    if (!referencesOwned) {
       ApiResponse.builder()
         .withStatus(HTTPStatusCode.BAD_REQUEST)
         .withMessage('One or more referenced categories or payment methods are invalid')

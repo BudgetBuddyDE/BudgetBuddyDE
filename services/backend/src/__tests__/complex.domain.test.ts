@@ -82,7 +82,60 @@ beforeEach(() => {
   mocks.generateSignedUrl.mockResolvedValue('https://signed.example/file');
 });
 
+function mockLockedRecords(owned: boolean, links: {id: string}[] = []) {
+  const chain = {
+    from: vi.fn().mockReturnThis(),
+    innerJoin: vi.fn().mockReturnThis(),
+    where: vi.fn().mockReturnThis(),
+    orderBy: vi.fn().mockReturnThis(),
+    for: vi
+      .fn()
+      .mockResolvedValueOnce(owned ? [{id}] : [])
+      .mockResolvedValueOnce(links),
+  };
+  mocks.select.mockReturnValue(chain);
+}
 describe('shared transaction operations', () => {
+  it('counts all 25 attachments even when only 24 are returned', async () => {
+    mocks.transactionFindFirst.mockResolvedValue({id});
+    mocks.findAttachmentsByTransactionId.mockResolvedValue({
+      attachments: Array.from({length: 24}, () => ({id, createdAt: new Date()})),
+      totalCount: 25,
+    });
+    const result = await getTransaction('user-a', id);
+    expect(result.data).toMatchObject({attachmentCount: 25});
+    expect(result.data).toHaveProperty('attachments.length', 24);
+  });
+  it('skips attachment reads without scope', async () => {
+    mocks.transactionFindFirst.mockResolvedValue({id});
+    expect((await getTransaction('user-a', id, false)).data).toEqual({id});
+    expect(mocks.findAttachmentsByTransactionId).not.toHaveBeenCalled();
+  });
+  it('cleans up only orphaned objects after commit', async () => {
+    mockLockedRecords(true, [{id: categoryId}, {id: paymentMethodId}]);
+    const orphan = {id: categoryId, location: 'receipt.png'};
+    mocks.returning.mockResolvedValue([orphan]);
+    db.transaction.mockImplementationOnce(async run => {
+      const result = await run(db);
+      expect(attachmentService.cleanupDeletedAttachments).not.toHaveBeenCalled();
+      return result;
+    });
+    expect((await removeTransaction('user-a', id)).status).toBe(200);
+    expect(attachmentService.cleanupDeletedAttachments).toHaveBeenCalledWith([orphan]);
+    const sql = new PgDialect().sqlToQuery(mocks.remove.mock.results[1].value.where.mock.calls[1][0]);
+    expect(sql.sql).toMatch(/not exists/i);
+    expect(sql.params).toContain('user-a');
+  });
+  it('keeps storage and caches untouched on rollback', async () => {
+    mockLockedRecords(true, [{id: categoryId}]);
+    db.transaction.mockImplementationOnce(async run => {
+      await run(db);
+      throw new Error('rollback');
+    });
+    expect((await removeTransaction('user-a', id)).status).toBe(500);
+    expect(attachmentService.cleanupDeletedAttachments).not.toHaveBeenCalled();
+    expect(mocks.invalidate).not.toHaveBeenCalled();
+  });
   it('validates direct input before touching the database', async () => {
     await expect(listTransactions('user-a', {from: -1})).rejects.toThrow();
     await expect(listTransactions('user-a', {from: 3, to: 2})).rejects.toThrow();
@@ -141,6 +194,7 @@ describe('shared transaction operations', () => {
   it('invalidates the same caches for successful create, update and delete', async () => {
     expect((await createTransaction('user-a', {...transaction, ownerId: 'other'})).status).toBe(200);
     expect((await updateTransaction('user-a', id, transaction)).status).toBe(200);
+    mockLockedRecords(true);
     expect((await removeTransaction('user-a', id)).status).toBe(200);
     expect(mocks.invalidate.mock.calls).toEqual(Array.from({length: 3}, () => ['user-a', '/api/transaction']));
     expect(mocks.insert.mock.results[0].value.values).toHaveBeenCalledWith([
@@ -152,6 +206,7 @@ describe('shared transaction operations', () => {
     expect((await createTransaction('user-a', transaction)).status).toBe(400);
     expect((await updateTransaction('user-a', id, transaction)).status).toBe(400);
     mocks.returning.mockResolvedValue([]);
+    mockLockedRecords(false);
     expect((await removeTransaction('user-a', id)).status).toBe(404);
     mocks.categoryFindMany.mockResolvedValue([{id: categoryId}]);
     expect((await createTransaction('user-a', transaction)).status).toBe(500);

@@ -44,7 +44,12 @@ describe('manual recurring payment execution', () => {
     const response = await requestRouter(recurringPaymentRouter, USER_ID, `/${PAYMENT_ID}/execute`, {method: 'POST'});
 
     expect(response.status).toBe(200);
-    expect(invalidateUserCaches).toHaveBeenCalledWith(USER_ID, ['/api/transaction', '/api/budget', '/api/insights']);
+    expect(invalidateUserCaches).toHaveBeenCalledWith(USER_ID, [
+      '/api/transaction',
+      '/api/budget',
+      '/api/insights',
+      '/api/category',
+    ]);
   });
 
   it('does not invalidate dependent caches when execution fails', async () => {

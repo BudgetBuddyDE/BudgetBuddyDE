@@ -2,23 +2,10 @@ import {CacheError} from '@budgetbuddyde/core/error/CacheError';
 import type {NextFunction, Request, Response} from 'express';
 import {type CacheRouteConfig, config} from '../config';
 import {getRedisClient} from '../db/redis';
+import {affectedRoutes} from '../lib/cache/dependencies';
 import {logger} from '../lib/logger';
 
 const cacheLogger = logger.child({module: 'cache', middleware: 'cache'});
-
-const invalidatedRoutePaths: Record<string, readonly string[]> = {
-  '/api/category': ['/api/category', '/api/transaction', '/api/recurringPayment', '/api/budget', '/api/insights'],
-  '/api/paymentMethod': [
-    '/api/paymentMethod',
-    '/api/transaction',
-    '/api/recurringPayment',
-    '/api/budget',
-    '/api/insights',
-  ],
-  '/api/transaction': ['/api/transaction', '/api/budget', '/api/insights'],
-  '/api/recurringPayment': ['/api/recurringPayment', '/api/budget'],
-  '/api/budget': ['/api/budget'],
-};
 
 /**
  * Returns true when caching should be attempted (Redis URL is set and caching is globally enabled).
@@ -136,7 +123,7 @@ export async function cacheResponse(req: Request, res: Response, next: NextFunct
 /**
  * Middleware that invalidates cached GET responses after a successful mutating request (POST, PUT, DELETE).
  *
- * All cached keys for the matched route and current user are removed via Redis SCAN + DEL.
+ * Advance the user's cache generations. Older keys expire through their TTL.
  */
 export async function invalidateCache(req: Request, res: Response, next: NextFunction): Promise<void> {
   if (!isCacheAvailable() || !['POST', 'PUT', 'DELETE'].includes(req.method)) {
@@ -158,7 +145,7 @@ export async function invalidateCache(req: Request, res: Response, next: NextFun
 
   res.on('finish', () => {
     if (!res.locals?.domainMutationHandled && res.statusCode >= 200 && res.statusCode < 300) {
-      void invalidateUserCaches(userId, invalidatedRoutePaths[route.path] ?? [route.path]);
+      void invalidateUserCaches(userId, affectedRoutes(route.path));
     }
   });
 

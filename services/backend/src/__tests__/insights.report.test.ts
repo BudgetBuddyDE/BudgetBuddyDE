@@ -2,13 +2,8 @@ import * as tables from '@budgetbuddyde/db/backend';
 import * as operators from 'drizzle-orm';
 import {PgDialect} from 'drizzle-orm/pg-core';
 import {setConfigOverrides} from './mocks/configState';
-import {dbQuery} from './mocks/db';
-import {
-  buildInsightsReport,
-  loadReportTransactionPage,
-  loadReportTransactions,
-  periodFromQuery,
-} from '../lib/insights/report';
+import {dbQuery, db, createChain} from './mocks/db';
+import {buildInsightsReport, periodFromQuery} from '../lib/insights/report';
 
 const transactions = dbQuery.transactions.findMany;
 const paymentMethods = dbQuery.paymentMethods.findMany;
@@ -54,10 +49,10 @@ describe('insights report data boundaries', () => {
       }),
     ).toEqual({from: new Date('2026-03-28T23:00:00Z'), to: new Date('2026-03-29T21:59:59.999Z')});
   });
-  it('retains owner and selected category/payment filters for export and paging', async () => {
+  it('retains owner and selected category/payment filters for both periods', async () => {
     const selected = {...query, $categories: ['category-1'], $paymentMethods: ['method-1']};
-    await loadReportTransactions('owner', selected);
-    await loadReportTransactionPage('owner', selected, 10, 50);
+    await buildInsightsReport('owner', selected);
+    expect(transactions).toHaveBeenCalledTimes(2);
     for (const [options] of transactions.mock.calls) {
       const sql = new PgDialect().sqlToQuery(options.where);
       expect(sql.params).toContain('owner');
@@ -66,7 +61,9 @@ describe('insights report data boundaries', () => {
       expect(options.orderBy(tables.transactions, operators)).toHaveLength(2);
       expect(options.with).toEqual({category: true, paymentMethod: true});
     }
-    expect(transactions.mock.calls[1][0]).toMatchObject({offset: 10, limit: 50});
+    expect(new PgDialect().sqlToQuery(transactions.mock.calls[1][0].where).params).toContain(
+      '2025-12-31T23:59:59.999Z',
+    );
   });
   it('propagates database errors rather than returning fabricated reports', async () => {
     transactions.mockRejectedValueOnce(new Error('database failure'));
@@ -163,10 +160,13 @@ describe('insights calculations', () => {
   it('calculates include/exclude budgets from current month net transactions', async () => {
     vi.setSystemTime(new Date('2026-01-10T12:00:00Z'));
     const monthTransactions = [row('rent', -120), row('refund', 80), row('other', -20, 'category-2')];
-    transactions
-      .mockResolvedValueOnce(monthTransactions)
-      .mockResolvedValueOnce(monthTransactions)
-      .mockResolvedValueOnce(monthTransactions);
+    transactions.mockResolvedValueOnce(monthTransactions).mockResolvedValueOnce(monthTransactions);
+    const chain = createChain();
+    chain.groupBy.mockResolvedValue([
+      {categoryId: 'category-1', balance: -40},
+      {categoryId: 'category-2', balance: -20},
+    ]);
+    db.select.mockReturnValue(chain);
     budgets.mockResolvedValue([
       {id: 'include', name: 'Rent', type: 'i', budget: 100, categories: [{categoryId: 'category-1'}]},
       {id: 'exclude', name: 'Other', type: 'e', budget: 0, categories: [{categoryId: 'category-1'}]},
@@ -181,4 +181,34 @@ describe('insights calculations', () => {
     ]);
     expect(new PgDialect().sqlToQuery(budgets.mock.calls[0][0].where).params).toContain('owner');
   });
+});
+
+it('agrees with monthly budget balances for empty lists across a timezone boundary', async () => {
+  setConfigOverrides({timezone: 'Europe/Berlin'});
+  vi.setSystemTime(new Date('2025-12-31T23:10:00Z'));
+  budgets.mockResolvedValue(['e', 'i'].map(type => ({id: type, type, budget: 700, categories: []})));
+  const chain = createChain();
+  chain.groupBy.mockResolvedValue([
+    {categoryId: 'a', balance: -600},
+    {categoryId: 'b', balance: 100},
+  ]);
+  db.select.mockReturnValue(chain);
+  const report = await buildInsightsReport('owner', query);
+  expect(report.budgets?.map(row => row.spent)).toEqual([500, 0]);
+  expect(new PgDialect().sqlToQuery(chain.where.mock.calls[0][0]).params).toEqual([
+    'owner',
+    '2025-12-31T23:00:00.000Z',
+    '2026-01-31T22:59:59.999Z',
+  ]);
+});
+
+it('uses a full DST transition day for the previous period', async () => {
+  setConfigOverrides({timezone: 'Europe/Berlin'});
+  const date = new Date('2026-03-30T12:00:00Z');
+  await buildInsightsReport('owner', {...query, $dateFrom: date, $dateTo: date});
+  expect(new PgDialect().sqlToQuery(transactions.mock.calls[1][0].where).params).toEqual([
+    'owner',
+    '2026-03-28T23:00:00.000Z',
+    '2026-03-29T21:59:59.999Z',
+  ]);
 });

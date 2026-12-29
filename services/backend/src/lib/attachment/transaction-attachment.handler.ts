@@ -349,7 +349,8 @@ export class TransactionAttachmentHandler {
           Delete: {Objects: locations.map(Key => ({Key}))},
         });
         const client = await getS3Client();
-        await client.send(command);
+        const response = await client.send(command);
+        if (response?.Errors?.length) throw new Error('Some storage objects could not be deleted');
         return;
       } catch (error) {
         if (attempt === STORAGE_CLEANUP_ATTEMPTS) {
@@ -382,13 +383,17 @@ export class TransactionAttachmentHandler {
     await db.delete(attachments).where(and(eq(attachments.ownerId, userId), inArray(attachments.id, attachmentIds)));
     this.logger.info('Deleted attachment entries from database', {count: targetAttachments.length});
 
-    // ponytail: request-scoped cleanup retries; persist an outbox if crash recovery is required.
-    await this.cleanupStorageObjects(targetAttachments.map(({location}) => location));
-
-    // Clear cache for deleted attachments
-    await Promise.all(targetAttachments.map(({id}) => this.cache.deleteSignedAttachmentUrl(id)));
-
+    await this.cleanupDeletedAttachments(targetAttachments);
     return targetAttachments.length;
+  }
+
+  /** Only run after the metadata deletion has committed. */
+  async cleanupDeletedAttachments(records: readonly {id: string; location: string}[]) {
+    for (let offset = 0; offset < records.length; offset += 1000) {
+      const batch = records.slice(offset, offset + 1000);
+      await this.cleanupStorageObjects(batch.map(record => record.location));
+      await Promise.all(batch.map(record => this.cache.deleteSignedAttachmentUrl(record.id)));
+    }
   }
 
   private generateAttachmentStoragePath(
@@ -496,71 +501,24 @@ export class TransactionAttachmentHandler {
     userId: string,
     query: PaginationQuery = {},
   ): Promise<{attachments: AttachmentWithSignedUrl[]; totalCount: number}> {
-    const {ttl} = query;
-    const {from, limit} = getPaginationWindow(query);
-
-    const [totalCountResult, records] = await Promise.all([
-      db
-        .select({count: count()})
-        .from(attachments)
-        .innerJoin(transactionAttachments, eq(transactionAttachments.attachmentId, attachments.id))
-        .where(eq(attachments.ownerId, userId)),
-      db
-        .select({
-          id: attachments.id,
-          ownerId: attachments.ownerId,
-          fileName: attachments.fileName,
-          fileExtension: attachments.fileExtension,
-          contentType: attachments.contentType,
-          location: attachments.location,
-          createdAt: attachments.createdAt,
-        })
-        .from(attachments)
-        .innerJoin(transactionAttachments, eq(transactionAttachments.attachmentId, attachments.id))
-        .where(eq(attachments.ownerId, userId))
-        .offset(from)
-        .limit(limit),
-    ]);
-
-    const totalCount = totalCountResult[0]?.count ?? 0;
-
-    if (records.length === 0) {
-      this.logger.warn('No transaction attachments found');
-      return {attachments: [], totalCount};
-    }
-
-    const {signedUrls} = await this.generateSignedUrls(
-      records.map(r => ({
-        attachmentId: r.id as TAttachment['id'],
-        objectStoreLocation: r.location,
-      })),
-      {ttl},
-    );
-
-    const result: AttachmentWithSignedUrl[] = records.map(r => ({
-      ...r,
-      id: r.id as TAttachment['id'],
-      signedUrl: signedUrls.get(r.id as TAttachment['id']) as TAttachmentWithUrl['signedUrl'],
-    }));
-
-    this.logger.info('Retrieved transaction attachments', {count: result.length, totalCount});
-    return {attachments: result, totalCount};
+    return this.listAttachments(userId, query);
   }
 
-  /**
-   * Find all attachments for a specific transaction (paginated).
-   */
   async findAttachmentsByTransactionId(
     userId: string,
     transactionId: string,
     query: PaginationQuery = {},
   ): Promise<{attachments: AttachmentWithSignedUrl[]; totalCount: number}> {
+    return this.listAttachments(userId, query, transactionId);
+  }
+
+  private async listAttachments(userId: string, query: PaginationQuery, transactionId?: string) {
     const {ttl} = query;
     const {from, limit} = getPaginationWindow(query);
 
     const ownerAndTransaction = and(
       eq(attachments.ownerId, userId),
-      eq(transactionAttachments.transactionId, transactionId),
+      transactionId === undefined ? undefined : eq(transactionAttachments.transactionId, transactionId),
     );
 
     const [totalCountResult, records] = await Promise.all([
@@ -582,6 +540,7 @@ export class TransactionAttachmentHandler {
         .from(attachments)
         .innerJoin(transactionAttachments, eq(transactionAttachments.attachmentId, attachments.id))
         .where(ownerAndTransaction)
+        .orderBy(attachments.createdAt, attachments.id, transactionAttachments.transactionId)
         .offset(from)
         .limit(limit),
     ]);
