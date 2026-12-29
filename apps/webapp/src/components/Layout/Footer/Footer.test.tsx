@@ -21,9 +21,4 @@ describe('Footer', () => {
     expect(link).toBeInTheDocument();
     expect(link).toHaveAttribute('href', 'https://budget-buddy.de');
   });
-
-  it('renders without crashing', () => {
-    const {container} = render(<Footer />);
-    expect(container).not.toBeEmptyDOMElement();
-  });
 });

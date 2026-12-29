@@ -52,4 +52,9 @@ describe('recurrence', () => {
     expect(isOccurrenceDate(schedule, '2026-05-31')).toBe(false);
     expect(listOccurrenceDates(schedule, '2026-06-01', '2026-05-01')).toEqual([]);
   });
+  it.each(['2025-02-29', '2024-02-29T00:00:00Z'])('rejects invalid date-only input %s', startsOn => {
+    expect(() => isOccurrenceDate({startsOn, executionPlan: 'daily'}, '2025-03-01')).toThrow(RangeError);
+  });
+  it('accepts a leap day', () =>
+    expect(isOccurrenceDate({startsOn: '2024-02-29', executionPlan: 'daily'}, '2024-02-29')).toBe(true));
 });

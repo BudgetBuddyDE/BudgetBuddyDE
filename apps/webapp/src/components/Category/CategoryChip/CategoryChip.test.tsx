@@ -11,7 +11,7 @@ describe('CategoryChip', () => {
 
   it('renders with outlined variant by default', () => {
     render(<CategoryChip categoryName="Travel" data-testid="chip" />);
-    expect(screen.getByTestId('chip')).toBeInTheDocument();
+    expect(screen.getByTestId('chip')).toHaveClass('MuiChip-outlined');
   });
 
   it('forwards additional chip props', () => {

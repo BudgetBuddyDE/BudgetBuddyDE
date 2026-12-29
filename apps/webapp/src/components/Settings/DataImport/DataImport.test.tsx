@@ -1,16 +1,29 @@
 import type {TApplicationImportResult} from '@budgetbuddyde/api/applicationImport';
 import {Provider} from 'react-redux';
-import {describe, expect, it, vi} from 'vite-plus/test';
+import {describe, expect, it} from 'vite-plus/test';
 import {SnackbarProvider} from '@/components/Snackbar';
 import {makeStore} from '@/lib/store';
+import {apiClient} from '@/test/mocks/apiClient';
 import {fireEvent, render, screen, waitFor} from '@/test/testing-library';
 import {DataImport} from './DataImport';
 
-const {importArchive} = vi.hoisted(() => ({importArchive: vi.fn()}));
-
-vi.mock('@/apiClient', () => ({
-  apiClient: {backend: {application: {importArchive}}},
-}));
+const {importArchive} = apiClient.backend.application;
+const {category, paymentMethod, transaction, recurringPayment, budget} = apiClient.backend;
+const refreshes = [category, paymentMethod, transaction, recurringPayment, budget].map(service => service.getAll);
+function chooseFile() {
+  for (const load of refreshes) load.mockResolvedValue([{data: [], totalCount: 0}, null]);
+  render(
+    <SnackbarProvider>
+      <Provider store={makeStore()}>
+        <DataImport />
+      </Provider>
+    </SnackbarProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', {name: 'Import data'}));
+  const file = new File(['archive'], 'export.zip');
+  fireEvent.change(document.querySelector('input[type="file"]')!, {target: {files: [file]}});
+  return file;
+}
 
 const resourceResult = {created: [], failed: [], skipped: []};
 const preview = {
@@ -84,17 +97,7 @@ describe('DataImport', () => {
 
   it('shows import records in resource tabs', async () => {
     importArchive.mockResolvedValueOnce([previewResult, null]).mockResolvedValueOnce([failedCommitResult, null]);
-    render(
-      <SnackbarProvider>
-        <Provider store={makeStore()}>
-          <DataImport />
-        </Provider>
-      </SnackbarProvider>,
-    );
-    fireEvent.click(screen.getByRole('button', {name: 'Import data'}));
-    const input = document.querySelector('input[type="file"]');
-    expect(input).not.toBeNull();
-    fireEvent.change(input as HTMLInputElement, {target: {files: [new File(['archive'], 'export.zip')]}});
+    chooseFile();
     fireEvent.click(screen.getByRole('button', {name: 'Preview files'}));
 
     expect(await screen.findByRole('table', {name: 'Preview Categories'})).toBeInTheDocument();
@@ -116,5 +119,33 @@ describe('DataImport', () => {
     fireEvent.click(screen.getByRole('tab', {name: 'Transactions (1)'}));
     expect(screen.getByRole('table', {name: 'Failed imports Transactions'})).toBeInTheDocument();
     expect(screen.getByText('Transaction could not be saved')).toBeInTheDocument();
+  });
+  it('does not commit or refresh an empty preview', async () => {
+    importArchive.mockResolvedValueOnce([{...previewResult, summary: {...previewResult.summary, created: 0}}, null]);
+    const file = chooseFile();
+    fireEvent.click(screen.getByRole('button', {name: 'Preview files'}));
+    fireEvent.click(await screen.findByRole('button', {name: 'Show import results'}));
+    expect(importArchive.mock.calls).toEqual([[file, 'preview']]);
+    for (const load of refreshes) expect(load).not.toHaveBeenCalled();
+  });
+  it('retries the same archive and refreshes each slice only on commit success', async () => {
+    importArchive
+      .mockResolvedValueOnce([null, new Error('preview offline')])
+      .mockResolvedValueOnce([previewResult, null])
+      .mockResolvedValueOnce([null, new Error('commit offline')])
+      .mockResolvedValueOnce([failedCommitResult, null]);
+    const file = chooseFile();
+    for (const [button, error] of [
+      ['Preview files', 'preview offline'],
+      ['Import 1 records', 'commit offline'],
+    ]) {
+      fireEvent.click(await screen.findByRole('button', {name: button}));
+      expect(await screen.findByText(error)).toBeInTheDocument();
+      for (const load of refreshes) expect(load).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', {name: button}));
+    }
+    await screen.findByText('Show failed imports');
+    expect(importArchive.mock.calls).toEqual(['preview', 'preview', 'commit', 'commit'].map(mode => [file, mode]));
+    for (const load of refreshes) expect(load).toHaveBeenCalledOnce();
   });
 });

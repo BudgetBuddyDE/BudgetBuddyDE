@@ -89,6 +89,7 @@ export function createEntitySlice<T, Q extends IBaseGetAllQuery>(
           },
           fulfilled: (state, action) => {
             state.status = 'idle';
+            state.error = null;
             // @ts-expect-error
             state.data = action.payload.data;
             state.count = action.payload.totalCount || 0;
@@ -145,7 +146,8 @@ export function createEntitySlice<T, Q extends IBaseGetAllQuery>(
           },
           fulfilled: (state, action) => {
             state.status = 'idle';
-            state.currentPage = action.meta.arg?.page;
+            state.error = null;
+            state.currentPage = Math.max(0, action.meta.arg.page);
             state.rowsPerPage = action.meta.arg?.rowsPerPage;
             // @ts-expect-error
             state.data = action.payload.data;
@@ -183,6 +185,7 @@ export function createEntitySlice<T, Q extends IBaseGetAllQuery>(
           },
           fulfilled: (state, action) => {
             state.status = 'idle';
+            state.error = null;
             state.currentPage = 0; // Reset to first page, because we have a new set of data
             // Merge current filters with new applied filters
             state.filter = {...state.filter, ...action.payload.filters};
@@ -191,7 +194,7 @@ export function createEntitySlice<T, Q extends IBaseGetAllQuery>(
             state.data = data.data;
             state.count = data.totalCount || 0;
           },
-          rejected: state => {
+          rejected: (state, {error}) => {
             state.status = 'failed';
             // @ts-expect-error
             state.error = error;

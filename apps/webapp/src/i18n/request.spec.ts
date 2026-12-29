@@ -1,16 +1,16 @@
 import {beforeEach, describe, expect, it, vi} from 'vite-plus/test';
+import {apiClient} from '@/test/mocks/apiClient';
 
-const {cookies, headers, preferenceGet} = vi.hoisted(() => ({
+const {cookies, headers} = vi.hoisted(() => ({
   cookies: vi.fn(),
   headers: vi.fn(),
-  preferenceGet: vi.fn(),
 }));
+const preferenceGet = apiClient.backend.preference.get;
 
 vi.mock('next/headers', () => ({cookies, headers}));
 vi.mock('next-intl/server', () => ({
   getRequestConfig: (configure: unknown) => configure,
 }));
-vi.mock('@/apiClient', () => ({apiClient: {backend: {preference: {get: preferenceGet}}}}));
 
 import {createRequestConfig, resolveRequestLocale} from './request';
 

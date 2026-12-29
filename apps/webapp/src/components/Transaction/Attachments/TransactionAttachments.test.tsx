@@ -7,18 +7,6 @@ import {act, fireEvent, render, screen, waitFor} from '@/test/testing-library';
 // Module mocks
 // ---------------------------------------------------------------------------
 
-vi.mock('@/apiClient', () => ({
-  apiClient: {
-    backend: {
-      transaction: {
-        getTransactionAttachments: vi.fn(),
-        uploadTransactionAttachments: vi.fn(),
-        deleteTransactionAttachments: vi.fn(),
-      },
-    },
-  },
-}));
-
 vi.mock('@/components/Snackbar', () => {
   const showSnackbar = vi.fn();
   return {

@@ -37,7 +37,7 @@ export async function fetchWithCache(
 
   if (!canCache) {
     const response = await fetch(input, init);
-    if (method !== 'GET') responseCache.clear();
+    if (method !== 'GET') clearRequestCache();
     return response;
   }
 
@@ -56,6 +56,8 @@ export async function fetchWithCache(
     const response = await request;
     if (response.ok && response.headers.get('content-type')?.includes('application/json')) {
       const body = await response.clone().text();
+      // A mutation may have invalidated this GET while the response body was streaming.
+      if (inFlightRequests.get(key) !== request) return response.clone();
       responseCache.set(key, {
         body,
         headers: [...response.headers.entries()],
@@ -72,9 +74,9 @@ export async function fetchWithCache(
 
 export function clearRequestCache() {
   responseCache.clear();
+  inFlightRequests.clear();
 }
 
 export function resetRequestCacheForTests() {
-  responseCache.clear();
-  inFlightRequests.clear();
+  clearRequestCache();
 }
