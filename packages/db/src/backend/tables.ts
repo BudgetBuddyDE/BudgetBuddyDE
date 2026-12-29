@@ -201,13 +201,6 @@ export const attachments = backendSchema.table(
   table => [index('attachment_owner_idx').on(table.ownerId)],
 );
 
-// Temporary work list for the one-time attachment preview backfill.
-export const attachmentPreviewBackfill = backendSchema.table('attachment_preview_backfill', {
-  attachmentId: uuid('attachment_id')
-    .primaryKey()
-    .references(() => attachments.id, {onDelete: 'cascade'}),
-});
-
 export const transactionAttachments = backendSchema.table(
   'transaction_attachment',
   {

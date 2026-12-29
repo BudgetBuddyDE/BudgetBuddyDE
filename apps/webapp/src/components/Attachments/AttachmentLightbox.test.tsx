@@ -17,6 +17,12 @@ const attachment: ViewedAttachment = {
 };
 describe('AttachmentLightbox', () => {
   beforeEach(() => vi.clearAllMocks());
+  it('opens an existing attachment without a preview directly from its stored file', () => {
+    const existing = {...attachment, previewSignedUrl: undefined};
+    render(<AttachmentLightbox attachment={existing} onClose={vi.fn()} onDownload={vi.fn()} />);
+    expect(screen.getByAltText(existing.fileName)).toHaveAttribute('src', existing.signedUrl);
+    expect(apiClient.backend.attachment.getById).not.toHaveBeenCalled();
+  });
   it('keeps the thumbnail until the preview loads and downloads the stored file', () => {
     const download = vi.fn();
     render(<AttachmentLightbox attachment={attachment} onClose={vi.fn()} onDownload={download} />);
