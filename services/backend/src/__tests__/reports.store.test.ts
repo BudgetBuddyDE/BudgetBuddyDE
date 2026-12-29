@@ -82,45 +82,34 @@ describe('report delivery store', () => {
     expect(update.calls.set).toMatchObject({status: 'pending', contentHash: 'fresh-hash'});
   });
 
-  it('marks delivery and preference status transitions', async () => {
+  it('updates the preference only for a current claim and invalidates after commit', async () => {
+    const recipient = {ownerId: 'user-a', reportForceRedeliveryAt: null};
+    const claim = {id: 'd1', attemptCount: 1};
+    const now = new Date();
     const sentUpdate = updateChain([{id: 'd1'}]);
-    db.update.mockReturnValueOnce(sentUpdate.chain as never);
-    await expect(store.markDeliverySent('d1', 1, 'message', new Date('2026-12-25T00:00:00.000Z'))).resolves.toBe(true);
-    expect(sentUpdate.calls.set).toMatchObject({status: 'sent', resendMessageId: 'message'});
-    const sentWhere = new PgDialect().sqlToQuery(sentUpdate.calls.where as never);
-    expect(sentWhere.sql).toContain('attempt_count');
-    expect(sentWhere.sql).toContain('status');
-
-    const staleSent = updateChain([]);
-    db.update.mockReturnValueOnce(staleSent.chain as never);
-    await expect(store.markDeliverySent('d1', 1, 'message', new Date())).resolves.toBe(false);
-
-    const failedUpdate = updateChain([{id: 'd1'}]);
-    db.update.mockReturnValueOnce(failedUpdate.chain as never);
-    await expect(store.markDeliveryFailed('d1', 1, 'RATE_LIMITED', new Date())).resolves.toBe(true);
-    expect(failedUpdate.calls.set).toMatchObject({status: 'failed', errorCode: 'RATE_LIMITED'});
-
     const sentPref = updateChain();
-    db.update.mockReturnValueOnce(sentPref.chain as never);
-    await store.recordPreferenceDelivery('user-a', 'sent', new Date('2026-12-25T00:00:00.000Z'));
-    expect(sentPref.calls.set).toMatchObject({
-      reportLastDeliveryStatus: 'sent',
-      reportLastDeliveryAt: new Date('2026-12-25T00:00:00.000Z'),
-    });
-
-    const failedPref = updateChain();
-    db.update.mockReturnValueOnce(failedPref.chain as never);
-    await store.recordPreferenceDelivery('user-a', 'failed', new Date());
-    expect(failedPref.calls.set).not.toHaveProperty('reportLastDeliveryAt');
-    expect(invalidateUserCaches).toHaveBeenCalledWith('user-a', ['/api/preference']);
-
-    const clearForce = updateChain();
-    db.update.mockReturnValueOnce(clearForce.chain as never);
-    const request = '2026-12-24T10:00:00.123456Z';
-    await store.clearForceRedelivery('user-a', request, new Date());
-    expect(clearForce.calls.set).toMatchObject({reportForceRedeliveryAt: null});
-    expect(new PgDialect().sqlToQuery(clearForce.calls.where as never).params).toContain(request);
-    expect(invalidateUserCaches).toHaveBeenCalledTimes(3);
+    const stale = updateChain();
+    const tx = {
+      select: () => ({from: () => ({where: () => ({for: vi.fn()})})}),
+      update: vi
+        .fn()
+        .mockReturnValueOnce(sentUpdate.chain)
+        .mockReturnValueOnce(sentPref.chain)
+        .mockReturnValueOnce(stale.chain),
+    };
+    db.transaction
+      .mockImplementationOnce(async callback => {
+        const result = await callback(tx as never);
+        expect(invalidateUserCaches).not.toHaveBeenCalled();
+        return result;
+      })
+      .mockImplementationOnce(async callback => callback(tx as never));
+    expect(await store.finishDelivery(recipient, claim, {status: 'sent', messageId: 'message'}, now)).toBe(true);
+    expect(sentUpdate.calls.set).toMatchObject({status: 'sent', resendMessageId: 'message'});
+    expect(sentPref.calls.set).toMatchObject({reportLastDeliveryStatus: 'sent', reportLastDeliveryAt: now});
+    expect(await store.finishDelivery(recipient, claim, {status: 'failed', errorCode: 'DISABLED'}, now)).toBe(false);
+    expect(tx.update).toHaveBeenCalledTimes(3);
+    expect(invalidateUserCaches).toHaveBeenCalledExactlyOnceWith('user-a', ['/api/preference']);
   });
 
   it('checks whether reports are still enabled and unsubscribes atomically', async () => {

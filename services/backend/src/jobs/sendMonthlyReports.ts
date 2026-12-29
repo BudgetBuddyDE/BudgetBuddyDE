@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
 import {identify, operation, pseudonym, requestScope} from '@budgetbuddyde/logger/node';
 import {config} from '../config';
 import {createLimiter, mapWithConcurrencySettled} from '../lib/concurrency';
@@ -13,9 +14,8 @@ import {
   findLatestSuccessfulDelivery,
   canDeliverReport,
   loadEnabledReportUsers,
-  markDeliveryFailed,
-  markDeliverySent,
-  recordPreferenceDelivery,
+  beginDispatch,
+  finishDelivery,
   reserveDelivery,
 } from '../lib/reports/store';
 import type {IEnabledReportUser} from '../lib/reports/store';
@@ -42,29 +42,8 @@ interface IClaimIdentity {
   attemptCount: number;
 }
 
-interface IFailureDetails {
-  errorMessage?: string;
-  upstreamStatus?: number;
-}
-
 function errorCodeFrom(error: unknown, fallback: TReportErrorCode): TReportErrorCode {
   return error instanceof ReportError ? error.code : fallback;
-}
-
-function sanitizeErrorMessage(error: unknown): string | undefined {
-  const message =
-    typeof error === 'string'
-      ? error
-      : error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
-        ? error.message
-        : undefined;
-  if (!message) return undefined;
-  const sanitized = message
-    .replace(/\s+/g, ' ')
-    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[REDACTED_EMAIL]')
-    .replace(/\b(?:re|sk|pk)_[A-Za-z0-9_-]{8,}\b/g, '[REDACTED]')
-    .trim();
-  return sanitized ? sanitized.slice(0, 300) : undefined;
 }
 
 function upstreamStatusFrom(error: unknown): number | undefined {
@@ -75,13 +54,14 @@ function upstreamStatusFrom(error: unknown): number | undefined {
     : undefined;
 }
 
-function failureDetailsFrom(error: unknown): IFailureDetails {
-  const errorMessage = sanitizeErrorMessage(error);
-  const upstreamStatus = upstreamStatusFrom(error);
-  return {
-    ...(errorMessage ? {errorMessage} : {}),
-    ...(upstreamStatus !== undefined ? {upstreamStatus} : {}),
-  };
+function classifyRejection(error: unknown): TReportErrorCode {
+  const status = upstreamStatusFrom(error);
+  const name = error && typeof error === 'object' && 'name' in error ? error.name : undefined;
+  if (status === 429 || name === 'rate_limit_exceeded') return 'RATE_LIMITED';
+  if (status === 503 || name === 'service_unavailable') return 'PROVIDER_UNAVAILABLE';
+  // A timeout, idempotency conflict or missing response cannot rule out acceptance.
+  if (!status || status === 408 || status === 409 || status >= 500) return 'DELIVERY_UNKNOWN';
+  return 'DELIVERY_REJECTED';
 }
 
 async function markFailed(
@@ -91,10 +71,10 @@ async function markFailed(
   clock: () => Date,
   started: number,
   dataset: IReportDataset | undefined,
-  failure: IFailureDetails = {},
+  upstreamStatus?: number,
 ): Promise<'failed' | 'skipped_duplicate'> {
   const now = clock();
-  const updated = await markDeliveryFailed(delivery.id, delivery.attemptCount, errorCode, now);
+  const updated = await finishDelivery(user, delivery, {status: 'failed', errorCode}, now);
   if (!updated) {
     logger.info('Report delivery skipped', {
       deliveryId: delivery.id,
@@ -103,14 +83,12 @@ async function markFailed(
     });
     return 'skipped_duplicate';
   }
-  await recordPreferenceDelivery(user.ownerId, 'failed', now);
   logger.warn('Report delivery failed', {
     deliveryId: delivery.id,
     periodKey: user.period.key,
     status: 'failed',
     errorCode,
-    ...(failure.errorMessage ? {errorMessage: failure.errorMessage} : {}),
-    ...(failure.upstreamStatus !== undefined ? {upstreamStatus: failure.upstreamStatus} : {}),
+    ...(upstreamStatus !== undefined ? {upstreamStatus} : {}),
     transactionCount: dataset?.overview.transactionCount,
     executionCount: dataset?.overview.executionCount,
     durationMs: Math.round(performance.now() - started),
@@ -171,6 +149,15 @@ async function deliverReport(
       });
       return 'skipped_duplicate';
     }
+    if (existing?.errorCode === 'DELIVERY_UNKNOWN' || existing?.errorCode === 'DELIVERY_REJECTED') {
+      logger.info('Report delivery skipped', {
+        deliveryId: existing.id,
+        periodKey: user.period.key,
+        status: 'skipped_blocked',
+        errorCode: existing.errorCode,
+      });
+      return 'skipped_duplicate';
+    }
     const claimedAt = clock();
     const leaseCutoff = new Date(claimedAt.getTime() - config.reports.leaseTimeoutMinutes * 60_000);
     delivery = await claimDelivery(deliveryKey, contentHash, leaseCutoff, claimedAt);
@@ -178,7 +165,7 @@ async function deliverReport(
       logger.info('Report delivery skipped', {
         ...(existing ? {deliveryId: existing.id} : {}),
         periodKey: user.period.key,
-        status: 'skipped_in_flight',
+        status: existing?.status === 'failed' ? 'skipped_backoff' : 'skipped_in_flight',
       });
       return 'skipped_duplicate';
     }
@@ -192,15 +179,7 @@ async function deliverReport(
   try {
     assertDatasetWithinLimits(dataset, config.reports);
   } catch (error) {
-    return markFailed(
-      user,
-      claim,
-      errorCodeFrom(error, 'WORKBOOK_GENERATION_FAILED'),
-      clock,
-      started,
-      dataset,
-      failureDetailsFrom(error),
-    );
+    return markFailed(user, claim, errorCodeFrom(error, 'WORKBOOK_GENERATION_FAILED'), clock, started, dataset);
   }
 
   if (!(await canDeliverReport(user, claim))) {
@@ -219,22 +198,12 @@ async function deliverReport(
       }),
     );
   } catch (error) {
-    return markFailed(
-      user,
-      claim,
-      errorCodeFrom(error, 'WORKBOOK_GENERATION_FAILED'),
-      clock,
-      started,
-      dataset,
-      failureDetailsFrom(error),
-    );
+    return markFailed(user, claim, errorCodeFrom(error, 'WORKBOOK_GENERATION_FAILED'), clock, started, dataset);
   }
 
   const secret = config.reports.unsubscribeSecret;
   if (!secret) {
-    return markFailed(user, claim, 'EMAIL_DELIVERY_FAILED', clock, started, dataset, {
-      errorMessage: 'REPORT_UNSUBSCRIBE_SECRET is not configured',
-    });
+    return markFailed(user, claim, 'REPORT_CONFIG_MISSING', clock, started, dataset);
   }
   const token = createUnsubscribeToken(user.ownerId, secret, clock());
   const unsubscribeUrl = `${config.auth.baseUrl}/api/report/unsubscribe?token=${encodeURIComponent(token)}`;
@@ -246,6 +215,7 @@ async function deliverReport(
     return markFailed(user, claim, 'DISABLED', clock, started, dataset);
   }
 
+  if (!(await beginDispatch(user.ownerId, claim, clock()))) return 'skipped_duplicate';
   let sendResult: Awaited<ReturnType<typeof resendManager.sendReportEmail>>;
   try {
     sendResult = await resendManager.sendReportEmail(
@@ -253,33 +223,34 @@ async function deliverReport(
       {...emailContent, attachment: workbook},
       idempotencyKey,
     );
-  } catch (error) {
-    return markFailed(user, claim, 'EMAIL_DELIVERY_FAILED', clock, started, dataset, failureDetailsFrom(error));
+  } catch {
+    return markFailed(user, claim, 'DELIVERY_UNKNOWN', clock, started, dataset);
   }
 
   const [result, error] = sendResult;
-  if (error || !result) {
-    const rateLimited =
-      error !== null &&
-      (('name' in error && error.name === 'rate_limit_exceeded') ||
-        ('statusCode' in error && error.statusCode === 429));
-    const errorCode: TReportErrorCode = rateLimited ? 'RATE_LIMITED' : 'EMAIL_DELIVERY_FAILED';
-    return markFailed(user, claim, errorCode, clock, started, dataset, failureDetailsFrom(error));
+  if (error || !result?.id) {
+    return markFailed(user, claim, classifyRejection(error), clock, started, dataset, upstreamStatusFrom(error));
   }
 
-  // Resend accepted the email. Never downgrade the delivery to failed due to later bookkeeping errors.
-  let recorded: boolean;
-  try {
-    recorded = await markDeliverySent(claim.id, claim.attemptCount, result.id, clock());
-  } catch (error) {
-    logger.error('Report delivery bookkeeping failed', {
-      deliveryId: claim.id,
-      periodKey: user.period.key,
-      status: 'failed',
-      errorCode: 'BOOKKEEPING_FAILED',
-      ...failureDetailsFrom(error),
-    });
-    return 'failed';
+  // Retry only the local transaction. Never replay a possibly accepted request.
+  const acceptedAt = clock();
+  let recorded = false;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      recorded = await finishDelivery(user, claim, {status: 'sent', messageId: result.id}, acceptedAt);
+      break;
+    } catch {
+      if (attempt === 2) {
+        logger.error('Report delivery bookkeeping failed', {
+          deliveryId: claim.id,
+          periodKey: user.period.key,
+          status: 'unknown',
+          errorCode: 'BOOKKEEPING_FAILED',
+        });
+        return 'failed';
+      }
+      await delay(100 * 2 ** attempt);
+    }
   }
   if (!recorded) {
     logger.info('Report delivery skipped', {
@@ -288,31 +259,6 @@ async function deliverReport(
       status: 'skipped_stale_claim',
     });
     return 'skipped_duplicate';
-  }
-
-  try {
-    await recordPreferenceDelivery(user.ownerId, 'sent', clock());
-  } catch (error) {
-    logger.error('Report preference update failed', {
-      deliveryId: claim.id,
-      periodKey: user.period.key,
-      status: 'sent',
-      errorCode: 'BOOKKEEPING_FAILED',
-      ...failureDetailsFrom(error),
-    });
-  }
-  if (forced) {
-    try {
-      await clearForceRedelivery(user.ownerId, forceAt, clock());
-    } catch (error) {
-      logger.error('Report force flag update failed', {
-        deliveryId: claim.id,
-        periodKey: user.period.key,
-        status: 'sent',
-        errorCode: 'BOOKKEEPING_FAILED',
-        ...failureDetailsFrom(error),
-      });
-    }
   }
 
   logger.info('Report delivery completed', {
@@ -345,23 +291,38 @@ async function processReports(now: Date, clock: () => Date): Promise<IReportJobS
       cursor = users.at(-1)?.ownerId;
       summary.processed += users.length;
 
-      const eligible: IReportUser[] = users
-        .filter(user => user.emailVerified)
-        .map(user => ({...user, period: getPreviousMonthPeriod(now, user.timeZone)}))
-        .filter(user => isPeriodEligible(user.period, user.reportOptedInAt));
+      const eligible: IReportUser[] = [];
+      for (const user of users) {
+        if (!user.emailVerified) continue;
+        try {
+          const period = getPreviousMonthPeriod(now, user.timeZone);
+          if (isPeriodEligible(period, user.reportOptedInAt)) eligible.push({...user, period});
+        } catch {
+          summary.failed++;
+          logger.error('Invalid report period', {status: 'failed', errorCode: 'INVALID_PERIOD'});
+        }
+      }
 
       if (eligible.length > 0) {
-        const batch = await loadReportDatasets(
-          eligible.map(user => ({
-            ownerId: user.ownerId,
-            language: user.language,
-            currency: user.currency,
-            timeZone: user.timeZone,
-            period: user.period,
-          })),
-          config.reports,
-          config.reports.dataConcurrency,
-        );
+        let batch: Awaited<ReturnType<typeof loadReportDatasets>>;
+        try {
+          batch = await loadReportDatasets(
+            eligible.map(user => ({
+              ownerId: user.ownerId,
+              language: user.language,
+              currency: user.currency,
+              timeZone: user.timeZone,
+              period: user.period,
+            })),
+            config.reports,
+            config.reports.dataConcurrency,
+          );
+        } catch {
+          summary.failed += eligible.length;
+          logger.error('Report batch failed', {status: 'failed', errorCode: 'BATCH_FAILED', failed: eligible.length});
+          if (users.length < config.reports.userBatchSize) break;
+          continue;
+        }
         const results = await mapWithConcurrencySettled(eligible, config.reports.deliveryConcurrency, async user => {
           const failure = batch.failures.get(user.ownerId);
           const dataset = batch.datasets.get(user.ownerId);
@@ -391,10 +352,10 @@ async function processReports(now: Date, clock: () => Date): Promise<IReportJobS
       if (users.length < config.reports.userBatchSize) break;
     }
   } catch (error) {
+    summary.failed++;
     logger.error('Error processing monthly reports', {
       status: 'failed',
       errorCode: error instanceof ReportError ? error.code : 'JOB_FAILED',
-      ...failureDetailsFrom(error),
     });
   }
 

@@ -175,18 +175,17 @@ describe('service outputs', () => {
     vi.restoreAllMocks();
   });
 
-  it('sanitizes the error message and forwards the upstream status', () => {
+  it('drops free-form error messages and forwards the upstream status', () => {
     const records = capture();
     const logger = createServiceLogger({service: 'test', version: '1', runtime: 'production'}, 'debug');
     logger.warn('Report delivery failed', {
       errorCode: 'EMAIL_DELIVERY_FAILED',
-      errorMessage: 'Invalid from address\nContact ada@example.com\t' + 'x'.repeat(400),
+      errorMessage: 'Failed for demoOwner123 paying DemoShop 47.11 EUR ada@example.com',
       upstreamStatus: 403,
     });
     expect(records[0]).toMatchObject({errorCode: 'EMAIL_DELIVERY_FAILED', upstreamStatus: 403});
-    expect(records[0]?.errorMessage).toMatch(/^Invalid from address Contact \[REDACTED\] x+\.\.\.$/);
-    expect(String(records[0]?.errorMessage)).toHaveLength(300);
-    expect(records[0]?.errorMessage).not.toContain('ada@example.com');
+    expect(records[0]).not.toHaveProperty('errorMessage');
+    expect(JSON.stringify(records)).not.toContain('DemoShop');
     vi.restoreAllMocks();
   });
 });

@@ -1,7 +1,7 @@
 import {UpdatePreferencePayload} from '@budgetbuddyde/api/preference';
 import {user} from '@budgetbuddyde/db/auth';
 import {preferences, reportDeliveries} from '@budgetbuddyde/db/backend';
-import {and, eq} from 'drizzle-orm';
+import {and, eq, isNull} from 'drizzle-orm';
 import {db} from '../db';
 import {invalidateDomainMutation} from './cache';
 import {normalizeResponse} from './response';
@@ -101,7 +101,13 @@ export async function update(userId: string, input: unknown) {
       await tx
         .update(reportDeliveries)
         .set({status: 'failed', errorCode: 'disabled', updatedAt: now})
-        .where(and(eq(reportDeliveries.ownerId, userId), eq(reportDeliveries.status, 'pending')));
+        .where(
+          and(
+            eq(reportDeliveries.ownerId, userId),
+            eq(reportDeliveries.status, 'pending'),
+            isNull(reportDeliveries.errorCode),
+          ),
+        );
     }
 
     return saved;

@@ -125,23 +125,6 @@ const stringFields = new Set([
   'status',
   'errorCode',
 ]);
-function stripControlCharacters(value: string): string {
-  let result = '';
-  for (const char of value) {
-    const code = char.codePointAt(0) ?? 0;
-    result += code < 32 || code === 127 ? ' ' : char;
-  }
-  return result;
-}
-function sanitizeErrorMessage(value: string): string | undefined {
-  const normalized = stripControlCharacters(value)
-    .replace(/\s+/g, ' ')
-    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[REDACTED_EMAIL]')
-    .trim();
-  if (!normalized) return undefined;
-  return normalized.length > 300 ? `${normalized.slice(0, 297)}...` : normalized;
-}
-
 const diagnosticNumbers = new Set([
   'count',
   'totalCount',
@@ -220,10 +203,6 @@ export function createServiceLogger(
     for (const [key, value] of Object.entries(event)) {
       if (numericFields.has(key) && typeof value === 'number' && Number.isFinite(value)) fields[key] = value;
       if (stringFields.has(key) && typeof value === 'string' && /^[\w.-]{1,70}$/.test(value)) fields[key] = value;
-      if (key === 'errorMessage' && typeof value === 'string') {
-        const errorMessage = sanitizeErrorMessage(value);
-        if (errorMessage) fields.errorMessage = errorMessage;
-      }
       if (
         typeof value === 'string' &&
         Object.prototype.hasOwnProperty.call(authEnums, key) &&

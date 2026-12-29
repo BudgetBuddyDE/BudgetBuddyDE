@@ -84,13 +84,108 @@ describe.skipIf(!connectionString)('monthly report delivery against PostgreSQL',
       new Date(now.getTime() + 1000),
     );
     expect(await store.canDeliverReport(recipient, first)).toBe(false);
-    expect(await store.markDeliveryFailed(first.id, 1, 'STALE', now)).toBe(false);
+    expect(await store.finishDelivery(recipient, first, {status: 'failed', errorCode: 'DISABLED'}, now)).toBe(false);
     expect(await store.canDeliverReport(recipient, next!)).toBe(true);
     await store.clearForceRedelivery(ownerId, '2026-12-01T01:02:03.123455Z', now);
     expect(await store.canDeliverReport(recipient, next!)).toBe(true);
     await store.clearForceRedelivery(ownerId, stamp, now);
     expect(await store.canDeliverReport(recipient, next!)).toBe(false);
   });
+  it('protects uncertain dispatches beyond 24 hours, rejects stale claims and applies backoff', async () => {
+    const later = (hours: number) => new Date(now.getTime() + hours * 3600000);
+    const recipient = {ownerId, reportForceRedeliveryAt: null};
+    for (const code of ['DELIVERY_UNKNOWN', 'DELIVERY_REJECTED', 'RATE_LIMITED', 'PROVIDER_UNAVAILABLE'] as const) {
+      const deliveryKey = ownerId + code;
+      const claim = (await store.reserveDelivery({
+        ownerId,
+        periodKey: '2026-11',
+        deliveryKey,
+        forced: false,
+        forceRequestedAt: null,
+        now,
+        contentHash: 'hash',
+      }))!;
+      const issued = await Promise.all([
+        store.beginDispatch(ownerId, claim, now),
+        store.beginDispatch(ownerId, claim, now),
+      ]);
+      expect(issued.filter(Boolean)).toHaveLength(1);
+      expect(await store.claimDelivery(deliveryKey, 'hash', later(48), later(49))).toBeUndefined();
+      expect(await store.finishDelivery(recipient, claim, {status: 'failed', errorCode: code}, now)).toBe(true);
+      expect(await store.claimDelivery(deliveryKey, 'hash', now, now)).toBeUndefined();
+      const retry = await store.claimDelivery(deliveryKey, 'hash', later(48), later(49));
+      if (code === 'RATE_LIMITED' || code === 'PROVIDER_UNAVAILABLE') {
+        expect(retry?.attemptCount).toBe(2);
+        expect(await store.beginDispatch(ownerId, claim, later(50))).toBe(false);
+        expect(await store.finishDelivery(recipient, retry!, {status: 'failed', errorCode: code}, later(50))).toBe(
+          true,
+        );
+        expect(await store.claimDelivery(deliveryKey, 'hash', later(50), later(51))).toBeUndefined();
+        expect((await store.claimDelivery(deliveryKey, 'hash', later(50), later(52)))?.attemptCount).toBe(3);
+      } else expect(retry).toBeUndefined();
+    }
+  });
+
+  it('rolls back delivery on preference failure and clears only a matching force request', async () => {
+    const stamp = '2026-12-01T01:02:03.123456Z';
+    const recipient = {ownerId, reportForceRedeliveryAt: stamp};
+    const claim = (await store.reserveDelivery({
+      ownerId,
+      periodKey: '2026-11',
+      deliveryKey: ownerId + '-atomic',
+      forced: true,
+      forceRequestedAt: stamp,
+      now,
+      contentHash: 'hash',
+    }))!;
+    await database
+      .update(backend.preferences)
+      .set({reportForceRedeliveryAt: sql`${stamp}::timestamptz`})
+      .where(eq(backend.preferences.ownerId, ownerId));
+    expect(await store.beginDispatch(ownerId, claim, now)).toBe(true);
+    const outcome = {status: 'sent', messageId: 'provider-id'} as const;
+    await expect(
+      store.finishDelivery({...recipient, reportForceRedeliveryAt: 'invalid-timestamp'}, claim, outcome, now),
+    ).rejects.toThrow();
+    expect((await store.findDeliveryByKey(claim.deliveryKey))?.status).toBe('pending');
+    expect(await store.finishDelivery(recipient, claim, outcome, now)).toBe(true);
+    const [pref] = await database.select().from(backend.preferences).where(eq(backend.preferences.ownerId, ownerId));
+    expect(pref).toMatchObject({
+      reportLastDeliveryAt: now,
+      reportLastDeliveryStatus: 'sent',
+      reportForceRedeliveryAt: null,
+    });
+  });
+
+  it('preserves a newer force request while recording a successful send', async () => {
+    const stamp = '2026-12-01T01:02:03.123455Z';
+    const newer = '2026-12-01T01:02:03.123456Z';
+    const claim = (await store.reserveDelivery({
+      ownerId,
+      periodKey: '2026-11',
+      deliveryKey: ownerId + '-newer',
+      forced: true,
+      forceRequestedAt: stamp,
+      now,
+      contentHash: 'hash',
+    }))!;
+    expect(await store.beginDispatch(ownerId, claim, now)).toBe(true);
+    await database
+      .update(backend.preferences)
+      .set({reportForceRedeliveryAt: sql`${newer}::timestamptz`})
+      .where(eq(backend.preferences.ownerId, ownerId));
+    expect(
+      await store.finishDelivery(
+        {ownerId, reportForceRedeliveryAt: stamp},
+        claim,
+        {status: 'sent', messageId: 'provider-id'},
+        now,
+      ),
+    ).toBe(true);
+    const recipient = (await store.loadEnabledReportUsers(undefined, 100)).find(row => row.ownerId === ownerId);
+    expect(recipient?.reportForceRedeliveryAt).toBe(newer);
+  });
+
   it('loads the local month and rejects oversized reports before assembly', async () => {
     const [category] = await database.insert(backend.categories).values({ownerId, name: 'Food'}).returning();
     const [method] = await database
