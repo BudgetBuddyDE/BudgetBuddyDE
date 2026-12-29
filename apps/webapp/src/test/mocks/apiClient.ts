@@ -9,7 +9,7 @@ export const apiClient = {
     paymentMethod: {getAll: vi.fn(), getValueHelp: vi.fn()},
     budget: {getAll: vi.fn()},
     insights: {getReport: vi.fn()},
-    attachment: {deleteById: vi.fn()},
+    attachment: {getById: vi.fn(), deleteById: vi.fn()},
     transaction: {
       getAll: vi.fn(),
       getAllTransactionAttachments: vi.fn(),

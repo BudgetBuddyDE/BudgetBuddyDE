@@ -4,6 +4,7 @@ type AttachmentServiceMock = {
   cleanupDeletedAttachments: AnyMock;
   verifyOwnership: AnyMock;
   generateSignedUrl: AnyMock;
+  signPreview: AnyMock;
   generateSignedUrls: AnyMock;
   findAttachmentsByTransactionId: AnyMock;
   deleteAttachmentsByTransactionId: AnyMock;
@@ -17,6 +18,7 @@ export const attachmentService: AttachmentServiceMock = {
   cleanupDeletedAttachments: mock(),
   verifyOwnership: mock(),
   generateSignedUrl: mock(),
+  signPreview: mock(),
   generateSignedUrls: mock(),
   findAttachmentsByTransactionId: mock(),
   deleteAttachmentsByTransactionId: mock(),

@@ -6,7 +6,7 @@ import {useTranslations} from 'next-intl';
 import type React from 'react';
 import {useCallback, useMemo, useState} from 'react';
 import {apiClient} from '@/apiClient';
-import {AttachmentLightbox, AttachmentThumbnail} from '@/components/Attachments';
+import {type ViewedAttachment, AttachmentLightbox, AttachmentThumbnail} from '@/components/Attachments';
 import {DeleteDialog} from '@/components/Dialog';
 import {NoResults} from '@/components/NoResults';
 import {useSnackbarContext} from '@/components/Snackbar';
@@ -36,13 +36,13 @@ export const AllAttachmentsClient: React.FC<AllAttachmentsClientProps> = ({
   const [totalCount, setTotalCount] = useState(initialTotalCount);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [viewedAttachment, setViewedAttachment] = useState<TAttachmentWithUrl | null>(null);
+  const [viewedAttachment, setViewedAttachment] = useState<ViewedAttachment | null>(null);
   const [deletingAttachmentId, setDeletingAttachmentId] = useState<TAttachmentWithUrl['id'] | null>(null);
 
   const visibleAttachments = useMemo(() => attachments.slice(0, visibleCount), [attachments, visibleCount]);
   const hasMore = attachments.length < totalCount;
 
-  const handleView = useCallback((attachment: TAttachmentWithUrl) => {
+  const handleView = useCallback((attachment: ViewedAttachment) => {
     setViewedAttachment(attachment);
   }, []);
 

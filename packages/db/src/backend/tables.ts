@@ -194,11 +194,19 @@ export const attachments = backendSchema.table(
     fileName: varchar({length: 255}).notNull(), // Original file name with extension
     fileExtension: varchar({length: 16}).notNull(), // File extension only
     contentType: varchar({length: 128}).notNull(), // MIME type
+    previewLocation: text('preview_location'),
     location: text().notNull().unique(), // Storage location path
     createdAt: timestamp('created_at', {withTimezone: true}).defaultNow().notNull(),
   },
   table => [index('attachment_owner_idx').on(table.ownerId)],
 );
+
+// Temporary work list for the one-time attachment preview backfill.
+export const attachmentPreviewBackfill = backendSchema.table('attachment_preview_backfill', {
+  attachmentId: uuid('attachment_id')
+    .primaryKey()
+    .references(() => attachments.id, {onDelete: 'cascade'}),
+});
 
 export const transactionAttachments = backendSchema.table(
   'transaction_attachment',

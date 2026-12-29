@@ -146,7 +146,7 @@ transactionRouter.get(
         .withStatus(HTTPStatusCode.OK)
         .withMessage("Fetched user's transaction attachments successfully")
         .withTotalCount(totalCount)
-        .withData(foundAttachments.map(a => mapAttachmentWithUrl(a)))
+        .withData(foundAttachments.map(a => mapAttachmentWithUrl(a, !req.context.mcpScopes)))
         .buildAndSend(res);
     } catch (err) {
       ApiResponse.builder()
@@ -171,7 +171,7 @@ transactionRouter.get(
     }
 
     await executeDomain(res, () =>
-      getTransaction(userId, req.params.id, req.context.mcpScopes?.includes('mcp:attachments')),
+      getTransaction(userId, req.params.id, req.context.mcpScopes?.includes('mcp:attachments'), !req.context.mcpScopes),
     );
   },
 );
@@ -191,7 +191,9 @@ transactionRouter.get(
       return;
     }
 
-    await executeDomain(res, () => listTransactionAttachments(userId, req.params.id, req.query));
+    await executeDomain(res, () =>
+      listTransactionAttachments(userId, req.params.id, req.query, !req.context.mcpScopes),
+    );
   },
 );
 
@@ -387,7 +389,7 @@ transactionRouter.post(
       ApiResponse.builder<TAttachmentWithUrl[]>()
         .withStatus(HTTPStatusCode.CREATED)
         .withMessage(`${uploadedAttachments.length} attachment(s) uploaded successfully`)
-        .withData(uploadedAttachments.map(a => mapAttachmentWithUrl(a)))
+        .withData(uploadedAttachments.map(a => mapAttachmentWithUrl(a, !req.context.mcpScopes)))
         .buildAndSend(res);
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));

@@ -613,6 +613,7 @@
     "delete": "Delete"
   },
   "AttachmentLightbox": {
+    "retry": "Try again",
     "download": "Download",
     "close": "Close"
   },
