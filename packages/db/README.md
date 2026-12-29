@@ -1,367 +1,55 @@
 # `@budgetbuddyde/db`
 
-## About
+`@budgetbuddyde/db` is the shared database schema library. It provides Drizzle ORM schemas, relations, enums, views, and types for the backend and Better Auth tables.
 
-A shared database schema library for BudgetBuddy services. This package provides Drizzle ORM schemas, types, and utilities for both the backend and authentication services, ensuring a consistent database structure across all services.
+## Exports
 
-## Features
+| Export                      | Contents                                                                        |
+| --------------------------- | ------------------------------------------------------------------------------- |
+| `@budgetbuddyde/db/backend` | Domain tables in the `budgetbuddy_backend` schema, relations, enums, and views. |
+| `@budgetbuddyde/db/auth`    | Better Auth tables in the `budgetbuddy_auth` schema.                            |
 
-- **Drizzle ORM Integration**: Modern TypeScript ORM with type-safe queries
-- **Multi-Schema Support**: Separate schemas for backend (`budgetbuddy_backend`) and auth (`budgetbuddy_auth`)
-- **Type Safety**: Fully typed database entities with Zod validation schemas
-- **Schema Generation**: Automated schema generation for Better-Auth integration
-- **Migration Support**: Built-in migration tools via Drizzle Kit
-- **Shared Library**: Used across all BudgetBuddy services to avoid duplication
+Import through these package boundaries. Do not import package internals.
 
-## Installation
-
-This is an internal package used within the BudgetBuddy monorepo. It can be referenced in other packages via workspace dependencies:
-
-```json
-{
-  "dependencies": {
-    "@budgetbuddyde/db": "workspace:*"
-  }
-}
-```
-
-## Getting Started
-
-### Basic Usage
+## Usage
 
 ```typescript
-import {backendSchema, categories, transactions} from '@budgetbuddyde/db/backend';
-import {authSchema, user, session} from '@budgetbuddyde/db/auth';
+import {categories} from '@budgetbuddyde/db/backend';
 import {drizzle} from 'drizzle-orm/node-postgres';
-
-// Initialize database connection
-const db = drizzle(process.env.DATABASE_URL);
-
-// Query backend data
-const userCategories = await db.select().from(categories).where(eq(categories.ownerId, userId));
-
-// Query auth data
-const userSession = await db.select().from(session).where(eq(session.userId, userId));
-```
-
-### Available Exports
-
-#### Backend Schema (`@budgetbuddyde/db/backend`)
-
-- **Tables**: `categories`, `paymentMethods`, `transactions`, `recurringPayments`, `budgets`
-- **Relations**: Defined relationships between tables
-- **Types**: TypeScript types for all entities
-- **Views**: Predefined database views
-- **Schema**: `backendSchema` - PostgreSQL schema object
-
-#### Auth Schema (`@budgetbuddyde/db/auth`)
-
-- **Tables**: `user`, `session`, `account`, `verification`
-- **Types**: TypeScript types for authentication entities
-- **Schema**: `authSchema` - PostgreSQL schema object
-
-## Database Schemas
-
-### Backend Schema (`budgetbuddy_backend`)
-
-The backend schema contains all business logic tables:
-
-#### Categories
-
-Manage transaction categories for income and expenses.
-
-```typescript
-{
-  id: uuid(PK);
-  ownerId: varchar;
-  name: varchar(40);
-  description: text;
-  createdAt: timestamp;
-  updatedAt: timestamp;
-}
-```
-
-#### Payment Methods
-
-Store user payment methods (bank accounts, credit cards, etc.).
-
-```typescript
-{
-  id: uuid(PK);
-  ownerId: varchar;
-  name: varchar(40);
-  provider: varchar(32);
-  address: varchar(32);
-  description: text;
-  createdAt: timestamp;
-  updatedAt: timestamp;
-}
-```
-
-#### Transactions
-
-Record individual financial transactions.
-
-```typescript
-{
-  id: uuid (PK)
-  ownerId: varchar
-  categoryId: uuid (FK -> categories)
-  paymentMethodId: uuid (FK -> paymentMethods)
-  processedAt: timestamp
-  receiver: varchar(100)
-  transferAmount: double
-  information: text
-  createdAt: timestamp
-  updatedAt: timestamp
-}
-```
-
-#### Recurring Payments
-
-Manage scheduled recurring payments. `startsOn` is the first execution and anchors later occurrences. Month-based plans retain the anchor day and clamp to the last day of shorter months. Paused records remain stored but are not processed.
-
-```typescript
-{
-  id: uuid (PK)
-  ownerId: varchar
-  categoryId: uuid (FK -> categories)
-  paymentMethodId: uuid (FK -> paymentMethods)
-  executionPlan: enum ('daily' | 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'yearly')
-  startsOn: date (YYYY-MM-DD)
-  paused: boolean
-  receiver: varchar(100)
-  transferAmount: double
-  information: text
-  createdAt: timestamp
-  updatedAt: timestamp
-}
-```
-
-#### Budgets
-
-Define income and expense budgets.
-
-```typescript
-{
-  id: uuid (PK)
-  ownerId: varchar
-  type: enum ('i' | 'e') // income or expense
-  name: varchar(32)
-  budget: double
-  description: text
-  createdAt: timestamp
-  updatedAt: timestamp
-}
-```
-
-### Auth Schema (`budgetbuddy_auth`)
-
-> [!TIP]
-> For more information about the schema generation and migration have a look into [the documentation](https://www.better-auth.com/docs/basic-usage#migrate-database).
-
-The auth schema is generated by Better-Auth and contains authentication-related tables:
-
-#### User
-
-Store user account information.
-
-```typescript
-{
-  id: text(PK);
-  name: text;
-  email: text(unique);
-  emailVerified: boolean;
-  image: text;
-  createdAt: timestamp;
-  updatedAt: timestamp;
-}
-```
-
-#### Session
-
-Manage user sessions.
-
-```typescript
-{
-  id: text (PK)
-  expiresAt: timestamp
-  token: text (unique)
-  userId: text (FK -> user)
-  ipAddress: text
-  userAgent: text
-  createdAt: timestamp
-  updatedAt: timestamp
-}
-```
-
-#### Account
-
-OAuth provider accounts linked to users.
-
-```typescript
-{
-  id: text (PK)
-  accountId: text
-  providerId: text
-  userId: text (FK -> user)
-  accessToken: text
-  refreshToken: text
-  idToken: text
-  accessTokenExpiresAt: timestamp
-  refreshTokenExpiresAt: timestamp
-  scope: text
-  password: text
-  createdAt: timestamp
-  updatedAt: timestamp
-}
-```
-
-## Migration Workflows
-
-### Prerequisites
-
-> [!WARNING]
-> Make sure that the `DATABASE_URL` environment variable is set and points to the target database where the schema should be applied. If the environment variable is not set, the migration process will fail with an error.
-
-```bash
-export DATABASE_URL="postgresql://user:password@localhost:5432/budgetbuddy"
-```
-
-### Generating Schemas
-
-The database schema is defined using Drizzle ORM. To modify the schema:
-
-1. Edit the table definitions in `src/backend/tables.ts` or `src/auth/tables.ts`
-2. Update relationships in `src/backend/relations.ts` if needed
-3. Generate migration files
-
-### Auth Schema Generation
-
-The database schema required for the integrated Better Auth backend can be generated using the @better-auth/cli:
-
-```bash
-vp run ba:schema-generate
-```
-
-> [!WARNING]
-> Nach dem Erstellen/Anpassen des Datenbankschemas für den integrierte Authentifizierung im Backend können manuelle Änderungen notwendig sein, um nahtlose Integration mit dem Backend-Schema zu gewährleisten. Es ist wichtig, die generierten Schemas sorgfältig zu überprüfen und sicherzustellen, dass sie mit den Anforderungen des Backend-Schemas kompatibel sind.
-
-### Creating Migrations
-
-Generate migration SQL files from your schema definitions:
-
-```bash
-vp run db:generate
-```
-
-This command will:
-
-1. Run `ba:schema-generate` to generate auth schemas
-2. Format the generated schema files with Prettier
-3. Generate migration SQL files using Drizzle Kit
-
-The migration files will be created in the `drizzle/` directory of the services that use this package.
-
-### Applying Migrations
-
-Apply the generated migrations to your database:
-
-```bash
-vp run db:migrate
-```
-
-This will execute all pending migrations in the correct order.
-
-### Database Studio
-
-Drizzle Kit provides a web-based database browser:
-
-```bash
-vp run db:studio
-```
-
-This opens a local web interface where you can browse and edit your database tables.
-
-## Development
-
-### Build
-
-```bash
-vp run build
-```
-
-Compiles TypeScript to JavaScript in the `lib/` folder.
-
-### Tests
-
-```bash
-# Run tests once
-pnpm test
-
-# Run tests in watch mode
-vp run test:watch
-```
-
-### Code Quality
-
-```bash
-# Biome Check (Linting + Formatting)
-vp run check
-
-# Auto-fix issues
-vp run check:write
-
-# Linting only
-vp run lint
-
-# Formatting only
-vp run format
-```
-
-## Usage in Services
-
-### Backend Service
-
-```typescript
-import {drizzle} from 'drizzle-orm/node-postgres';
-import {categories, transactions} from '@budgetbuddyde/db/backend';
 import {eq} from 'drizzle-orm';
 
 const db = drizzle(process.env.DATABASE_URL);
 
-// Fetch user categories
 const userCategories = await db.select().from(categories).where(eq(categories.ownerId, userId));
 ```
 
-### Auth Service
+## Migrations
 
-```typescript
-import {drizzle} from 'drizzle-orm/node-postgres';
-import {user, session} from '@budgetbuddyde/db/auth';
-import {eq} from 'drizzle-orm';
+Set `DATABASE_URL` in `packages/db/.env` or export it in your shell before you run migration commands.
 
-const db = drizzle(process.env.DATABASE_URL);
+| Command                                                  | Purpose                                                   |
+| -------------------------------------------------------- | --------------------------------------------------------- |
+| `pnpm --filter @budgetbuddyde/db run db:generate`        | Generate a migration from schema changes.                 |
+| `pnpm --filter @budgetbuddyde/db run db:full-generate`   | Regenerate Better Auth tables, then generate migrations.  |
+| `pnpm --filter @budgetbuddyde/db run ba:schema-generate` | Regenerate `src/auth/tables.ts` from the Better Auth CLI. |
+| `pnpm --filter @budgetbuddyde/db run db:migrate`         | Apply pending migrations.                                 |
+| `pnpm --filter @budgetbuddyde/db run db:studio`          | Open Drizzle Studio.                                      |
 
-// Fetch user by email
-const foundUser = await db.select().from(user).where(eq(user.email, email)).limit(1);
+**Warning:** After you regenerate the auth schema, review the generated files. Manual adjustments can be necessary to keep them compatible with the backend schema.
+
+After schema changes, build the package so consumers receive the updated types:
+
+```bash
+pnpm run build-packages
 ```
 
-## Important Notes
+## Documentation
 
-> [!IMPORTANT]
-> This package is a shared library used across all BudgetBuddy services and the integrated backend authentication to ensure a consistent database schema and to avoid code duplication. The schema is defined using Drizzle ORM and can be generated and applied using the @better-auth/cli and Drizzle Kit.
-
-> [!WARNING]
-> When making schema changes, ensure that:
->
-> 1. All dependent services are updated accordingly
-> 2. Migrations are tested in a development environment first
-> 3. The auth and backend schemas remain compatible
-> 4. Foreign key relationships are maintained
+- [Database](https://docs.budget-buddy.de/developers/database)
+- [User preferences](https://docs.budget-buddy.de/developers/user-preferences)
+- [Updating](https://docs.budget-buddy.de/self-hosting/updating)
 
 ## Credits
 
 - [Drizzle ORM](https://orm.drizzle.team/)
 - [Better Auth](https://www.better-auth.com/)
-- [Zod](https://zod.dev/)

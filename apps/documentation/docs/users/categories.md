@@ -4,33 +4,46 @@ description: Group transactions and recurring payments, and merge duplicates.
 icon: Tags
 ---
 
-Categories group transactions and recurring payments, for example _Groceries_, _Rent_, _Salary_, or _Subscriptions_. Every transaction and recurring payment is assigned exactly one category.
+Categories group transactions and recurring payments. Examples are _Groceries_, _Rent_, _Salary_, and _Subscriptions_. Every transaction and recurring payment has exactly one category.
 
 ## Manage categories
 
-Open **Categories** to list, create, edit, and delete categories. Each category has:
+Open **Categories**. Use the search field to filter the list.
 
-| Field       | Description                    |
-| ----------- | ------------------------------ |
-| Name        | Required, up to 40 characters. |
-| Description | Optional free-text note.       |
+- Select **Create** to add one category or **Create multiple** to add several categories.
+- Use the row menu to select **Edit** or **Delete**.
+- Select a category row to view its transactions.
+
+A category has these fields:
+
+| Field           | Description                    |
+| --------------- | ------------------------------ |
+| **Name**        | Required. Up to 40 characters. |
+| **Description** | Optional free-text note.       |
 
 ## Merge categories
 
-If you collected duplicates or want to restructure, use the merge action: select one or more source categories and one target category. BudgetBuddy then moves everything in one step:
+Use the merge action to combine duplicates or restructure categories.
 
-- Transactions of the source categories are reassigned to the target.
-- Recurring payments of the source categories are reassigned to the target.
-- Budget assignments are moved to the target as well. If a budget already includes the target category, no duplicate is created.
-- The source categories are deleted afterwards.
+1. Select the source categories with the row checkboxes.
+2. Select **Merge** in the selection toolbar.
+3. In **Merge categories**, confirm the **Source** categories and select the **Target** category.
+4. Select **Save**.
 
-Merging is atomic: either everything moves, or nothing changes.
+BudgetBuddyDE applies all changes in one atomic step:
 
-## Deleting a category
+- BudgetBuddyDE reassigns transactions from the source categories to the target category.
+- BudgetBuddyDE reassigns recurring payments from the source categories to the target category.
+- BudgetBuddyDE moves budget assignments to the target category. If a budget already includes the target category, no duplicate assignment is created.
+- BudgetBuddyDE deletes the source categories after the reassignment.
 
-> **Warning:** Deleting a category also deletes **all transactions and recurring payments assigned to it**, and removes it from budgets. Because every transaction requires a category, there is no "uncategorized" fallback.
+**Warning:** Merging is irreversible. Source categories cannot include the target category.
 
-If you want to keep the data, do not delete the category directly. Instead, use **Merge** to move all entries to another category first, or edit the affected transactions manually.
+## Delete a category
+
+> **Warning:** Deleting a category also deletes **all transactions and recurring payments assigned to it**, and removes it from budgets. Every transaction requires a category, so there is no uncategorized fallback.
+
+To keep the data, do not delete the category directly. Use **Merge** to move all entries to another category first, or edit the affected transactions manually.
 
 ## Related pages
 
