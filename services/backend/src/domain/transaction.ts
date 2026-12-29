@@ -17,16 +17,20 @@ import {paginationFields, paginationWindow, refinePagination} from '../router/pa
 
 const attachmentLogger = logger.child({module: 'transactions.attachments'});
 
-export const mapAttachmentWithUrl = (attachment: {
-  id: string;
-  ownerId: string;
-  fileName: string;
-  fileExtension: string;
-  contentType: string;
-  location: string;
-  createdAt: Date;
-  signedUrl: TAttachmentWithUrl['signedUrl'];
-}): TAttachmentWithUrl => ({
+export const mapAttachmentWithUrl = (
+  attachment: {
+    id: string;
+    ownerId: string;
+    fileName: string;
+    fileExtension: string;
+    contentType: string;
+    location: string;
+    createdAt: Date;
+    previewSignedUrl?: string;
+    signedUrl: TAttachmentWithUrl['signedUrl'];
+  },
+  includePreview = true,
+): TAttachmentWithUrl => ({
   id: attachment.id as TAttachmentWithUrl['id'],
   ownerId: attachment.ownerId as TUserID,
   fileName: attachment.fileName,
@@ -34,6 +38,7 @@ export const mapAttachmentWithUrl = (attachment: {
   contentType: attachment.contentType as TAttachmentWithUrl['contentType'],
   location: attachment.location,
   signedUrl: attachment.signedUrl,
+  ...(includePreview && attachment.previewSignedUrl ? {previewSignedUrl: attachment.previewSignedUrl} : {}),
   createdAt: attachment.createdAt.toISOString(),
 });
 
@@ -254,7 +259,12 @@ export async function listTransactions(
     .build();
 }
 
-export async function getTransaction(userId: string, entityIdInput: string, includeAttachments = true) {
+export async function getTransaction(
+  userId: string,
+  entityIdInput: string,
+  includeAttachments = true,
+  includePreview = true,
+) {
   TransactionSchemas.select.shape.id.parse(entityIdInput);
   const entityId = entityIdInput;
   const record = await db.query.transactions.findFirst({
@@ -287,7 +297,7 @@ export async function getTransaction(userId: string, entityIdInput: string, incl
       userId,
       entityId,
     );
-    const attachmentsWithUrl = foundAttachments.map(a => mapAttachmentWithUrl(a));
+    const attachmentsWithUrl = foundAttachments.map(a => mapAttachmentWithUrl(a, includePreview));
 
     const enrichedRecord = {
       ...record,
@@ -321,6 +331,7 @@ export async function listTransactionAttachments(
   userId: string,
   entityIdInput: string,
   input: z.input<typeof transactionAttachmentsQuerySchema> = {},
+  includePreview = true,
 ) {
   TransactionSchemas.select.shape.id.parse(entityIdInput);
   const parsedInput = transactionAttachmentsQuerySchema.parse(input);
@@ -337,7 +348,7 @@ export async function listTransactionAttachments(
       .withStatus(HTTPStatusCode.OK)
       .withMessage('Fetched transaction attachments successfully')
       .withTotalCount(totalCount)
-      .withData(foundAttachments.map(a => mapAttachmentWithUrl(a)))
+      .withData(foundAttachments.map(a => mapAttachmentWithUrl(a, includePreview)))
       .build();
   } catch (err) {
     return ApiResponse.builder()
@@ -453,7 +464,7 @@ export async function removeTransaction(userId: string, entityIdInput: string) {
             notExists(remaining),
           ),
         )
-        .returning({id: attachments.id, location: attachments.location});
+        .returning({id: attachments.id, location: attachments.location, previewLocation: attachments.previewLocation});
       if (orphaned.length) getAttachmentService(); // Fail before commit if storage is not configured.
       return orphaned;
     });

@@ -48,6 +48,20 @@ See the [standalone MCP cutover](https://docs.budget-buddy.de/self-hosting/updat
 - Uploads are limited to 10 files per request and 20 MiB per file. The backend validates content types and accepts only configured image formats.
 - Signed URLs are short-lived and exist only for returned attachments.
 
+## Attachment screen previews
+
+Apply migration `0015_attachment_previews` before starting the updated backend. It records existing attachment IDs in
+`budgetbuddy_backend.attachment_preview_backfill`. After the HTTP listener starts, one background worker processes
+this queue. New uploads generate their own private WebP previews inline. Downloads continue to use the stored file.
+
+The worker processes one image at a time and removes completed or skipped items. It retries storage errors up to
+three times per run. Failed items stay queued for the next start. Check the aggregate completion log and the pending
+row count before retiring the job. The deployment assumes one backend instance.
+
+Once all installations have drained the queue, remove `src/jobs/backfillAttachmentPreviews.ts`, its test and the
+start and shutdown hooks in `src/server.ts`. Remove the queue table definition and generate a follow-up migration
+to drop that table. Keep the existing migrations, the preview column and the shared image and storage helpers.
+
 ## Memory benchmark
 
 After the build, run this command from the repository root with the pinned Node version:

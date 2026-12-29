@@ -86,6 +86,7 @@ vi.mock('@aws-sdk/s3-request-presigner', () => ({
   getSignedUrl: (...args: unknown[]) => mockGetSignedUrl(...args),
 }));
 
+import {createPreview} from '../lib/attachment/preview';
 import {TransactionAttachmentHandler} from '../lib/attachment/transaction-attachment.handler';
 
 beforeEach(() => {
@@ -205,6 +206,32 @@ suite('TransactionAttachmentHandler', () => {
 // ---------------------------------------------------------------------------
 // TransactionAttachmentHandler – generateSignedUrl
 // ---------------------------------------------------------------------------
+
+describe('screen previews', () => {
+  it('only stores smaller WebP images and preserves the aspect ratio', async () => {
+    const source = await sharp({create: {width: 960, height: 1920, channels: 3, background: 'white'}})
+      .jpeg()
+      .toBuffer();
+    const result = await createPreview(source, 100_000_000);
+    expect(result).not.toBeNull();
+    expect(result!.length).toBeLessThan(source.length);
+    expect(await sharp(result!).metadata()).toMatchObject({width: 800, height: 1600, format: 'webp'});
+    const small = await sharp({create: {width: 10, height: 10, channels: 3, background: 'white'}})
+      .webp()
+      .toBuffer();
+    expect(await createPreview(small, 100_000_000)).toBeNull();
+  });
+  it('removes both variants and invalidates their distinct cache keys', async () => {
+    vi.clearAllMocks();
+    mockS3Send.mockResolvedValueOnce({});
+    await new TransactionAttachmentHandler(BUCKET).cleanupDeletedAttachments([
+      {id: ATTACHMENT_ID, location: 'source', previewLocation: 'preview'},
+    ]);
+    expect(mockS3Send.mock.calls[0][0].input.Delete.Objects).toEqual([{Key: 'source'}, {Key: 'preview'}]);
+    expect(mockRedisDel).toHaveBeenCalledTimes(2);
+    expect(mockRedisDel.mock.calls[0][0]).not.toBe(mockRedisDel.mock.calls[1][0]);
+  });
+});
 
 suite('TransactionAttachmentHandler.generateSignedUrl', () => {
   let handler: TransactionAttachmentHandler;
@@ -346,7 +373,7 @@ suite('TransactionAttachmentHandler.deleteAttachments', () => {
   });
 
   it('returns 0 when no attachments belong to user', async () => {
-    mockDbQuery.attachments.findMany.mockResolvedValueOnce([]);
+    mockDbDelete.mockReturnValueOnce({where: () => ({returning: async () => []})});
 
     const count = await handler.deleteAttachments(USER_ID, ['id-1', 'id-2']);
     expect(count).toBe(0);
@@ -355,10 +382,9 @@ suite('TransactionAttachmentHandler.deleteAttachments', () => {
 
   it('deletes from S3, DB, and cache when attachments exist', async () => {
     const target = {id: 'id-1', location: 'path/to/file.png'};
-    mockDbQuery.attachments.findMany.mockResolvedValueOnce([target]);
     mockS3Send.mockResolvedValueOnce({});
 
-    const mockDeleteWhere = vi.fn().mockResolvedValueOnce([]);
+    const mockDeleteWhere = vi.fn().mockReturnValue({returning: async () => [target]});
     mockDbDelete.mockReturnValueOnce({where: mockDeleteWhere});
     mockRedisDel.mockResolvedValueOnce(1);
 
@@ -370,15 +396,13 @@ suite('TransactionAttachmentHandler.deleteAttachments', () => {
   });
 
   it('leaves storage intact when database deletion fails', async () => {
-    mockDbQuery.attachments.findMany.mockResolvedValueOnce([{id: 'id-1', location: 'file.png'}]);
-    mockDbDelete.mockReturnValueOnce({where: vi.fn().mockRejectedValue(new Error('db failure'))});
+    mockDbDelete.mockReturnValueOnce({where: () => ({returning: vi.fn().mockRejectedValue(new Error('db failure'))})});
     await expect(handler.deleteAttachments(USER_ID, ['id-1'])).rejects.toThrow('db failure');
     expect(mockS3Send).not.toHaveBeenCalled();
     expect(mockRedisDel).not.toHaveBeenCalled();
   });
   it('logs exhausted cleanup and invalidates the signed URL', async () => {
-    mockDbQuery.attachments.findMany.mockResolvedValueOnce([{id: 'id-1', location: 'file.png'}]);
-    mockDbDelete.mockReturnValueOnce({where: vi.fn().mockResolvedValue([])});
+    mockDbDelete.mockReturnValueOnce({where: () => ({returning: async () => [{id: 'id-1', location: 'file.png'}]})});
     const error = new Error('storage offline');
     for (let i = 0; i < 3; i++) mockS3Send.mockRejectedValueOnce(error);
     await expect(handler.deleteAttachments(USER_ID, ['id-1'])).resolves.toBe(1);
@@ -388,8 +412,7 @@ suite('TransactionAttachmentHandler.deleteAttachments', () => {
   });
   it('retries storage cleanup when S3 deletion fails after database deletion', async () => {
     const target = {id: 'id-1', location: 'path/to/file.png'};
-    mockDbQuery.attachments.findMany.mockResolvedValueOnce([target]);
-    mockDbDelete.mockReturnValueOnce({where: vi.fn().mockResolvedValueOnce([])});
+    mockDbDelete.mockReturnValueOnce({where: () => ({returning: async () => [target]})});
     mockS3Send.mockRejectedValueOnce(new Error('temporary failure')).mockRejectedValueOnce(new Error('retry failure'));
     mockS3Send.mockResolvedValueOnce({});
     mockRedisDel.mockResolvedValueOnce(1);
@@ -501,6 +524,8 @@ suite('TransactionAttachmentHandler.uploadTransactionAttachments', () => {
     const file = makeMulFile({originalname: 'receipt.jpg', mimetype: 'image/jpg', buffer: jpegBuffer});
     const results = await handler.uploadTransactionAttachments(USER_ID, TX_ID, [file]);
 
+    expect(results[0].previewSignedUrl).toBe('https://signed.example.com/path');
+    expect(mockS3Send.mock.calls[1][0].input.ContentType).toBe('image/webp');
     expect(results[0].location).toMatch(new RegExp(`^${USER_ID}/transactions/${TX_ID}/[0-9a-f-]+\\.jpg$`));
   });
 
@@ -597,6 +622,7 @@ suite('TransactionAttachmentHandler.findTransactionAttachmentsByOwner', () => {
       id: ATTACHMENT_ID,
       ownerId: USER_ID,
       fileName: 'invoice.png',
+      previewLocation: 'preview.webp',
       fileExtension: 'png',
       contentType: 'image/png',
       location: `transactions/${USER_ID}/${TX_ID}/${ATTACHMENT_ID}.png`,
@@ -619,13 +645,21 @@ suite('TransactionAttachmentHandler.findTransactionAttachmentsByOwner', () => {
     mockDbSelect.mockReturnValueOnce(mockCountChain).mockReturnValueOnce(mockRecordsChain);
 
     mockRedisGet.mockResolvedValue(null);
-    mockGetSignedUrl.mockResolvedValue('https://signed.example.com/invoice');
+    mockGetSignedUrl.mockImplementation((_client, command) =>
+      Promise.resolve(
+        command.input.Key === 'preview.webp'
+          ? 'https://signed.example.com/screen'
+          : 'https://signed.example.com/invoice',
+      ),
+    );
     mockRedisSet.mockResolvedValue('OK');
 
     const result = await handler.findTransactionAttachmentsByOwner(USER_ID);
     expect(result.totalCount).toBe(1);
     expect(result.attachments).toHaveLength(1);
     expect(result.attachments[0].signedUrl).toBe('https://signed.example.com/invoice');
+    expect(result.attachments[0].previewSignedUrl).toBe('https://signed.example.com/screen');
+    expect(result.attachments[0]).not.toHaveProperty('previewLocation');
   });
 });
 
@@ -663,10 +697,8 @@ suite('TransactionAttachmentHandler.deleteTransactionAttachments', () => {
     };
     mockDbSelect.mockReturnValueOnce(mockSelectChain);
 
-    // Mock findByOwnerAndIds used inside deleteAttachments
-    mockDbQuery.attachments.findMany.mockResolvedValueOnce([target]);
     mockS3Send.mockResolvedValueOnce({});
-    const mockDeleteWhere = vi.fn().mockResolvedValueOnce([]);
+    const mockDeleteWhere = vi.fn().mockReturnValue({returning: async () => [target]});
     mockDbDelete.mockReturnValueOnce({where: mockDeleteWhere});
     mockRedisDel.mockResolvedValueOnce(1);
 

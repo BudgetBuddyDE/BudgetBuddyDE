@@ -1,5 +1,7 @@
 import type {TAttachmentWithUrl} from '@budgetbuddyde/api/attachment';
 
+import type {ViewedAttachment} from '@/components/Attachments';
+
 /** Represents the complete UI and data state for the transaction attachments feature. */
 export type TransactionAttachmentsState = {
   attachments: TAttachmentWithUrl[];
@@ -8,7 +10,7 @@ export type TransactionAttachmentsState = {
   isLoadingMore: boolean;
   isUploading: boolean;
   isDragging: boolean;
-  viewedAttachment: TAttachmentWithUrl | null;
+  viewedAttachment: ViewedAttachment | null;
   deletingAttachmentId: TAttachmentWithUrl['id'] | null;
 };
 
@@ -22,7 +24,7 @@ export type TransactionAttachmentsAction =
   | {type: 'UPLOAD_SUCCESS'; newAttachments: TAttachmentWithUrl[]}
   | {type: 'UPLOAD_ERROR'}
   | {type: 'SET_DRAGGING'; dragging: boolean}
-  | {type: 'VIEW_OPEN'; attachment: TAttachmentWithUrl}
+  | {type: 'VIEW_OPEN'; attachment: ViewedAttachment}
   | {type: 'VIEW_CLOSE'}
   | {type: 'DELETE_OPEN'; attachmentId: TAttachmentWithUrl['id']}
   | {type: 'DELETE_CLOSE'}

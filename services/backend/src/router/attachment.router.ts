@@ -35,7 +35,7 @@ attachmentRouter.get(
         .buildAndSend(res);
     }
 
-    await executeDomain(res, () => getAttachment(userId, req.params.attachmentId, req.query));
+    await executeDomain(res, () => getAttachment(userId, req.params.attachmentId, req.query, !req.context.mcpScopes));
   },
 );
 

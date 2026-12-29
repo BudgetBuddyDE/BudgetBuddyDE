@@ -16,6 +16,7 @@ export async function getAttachment(
   userId: string,
   entityIdInput: string,
   input: z.input<typeof attachmentQuerySchema> = {},
+  includePreview = true,
 ) {
   AttachmentSchemas.select.shape.id.parse(entityIdInput);
   const parsedInput = attachmentQuerySchema.parse(input);
@@ -28,9 +29,14 @@ export async function getAttachment(
       return ApiResponse.builder().withStatus(HTTPStatusCode.NOT_FOUND).withMessage('Attachment not found').build();
     }
 
-    const signedUrl = await operation('attachment.sign', async () =>
-      getAttachmentService().generateSignedUrl(targetAttachment, {ttl: parsedInput.ttl}),
-    );
+    const [signedUrl, previewSignedUrl] = await Promise.all([
+      operation('attachment.sign', async () =>
+        getAttachmentService().generateSignedUrl(targetAttachment, {ttl: parsedInput.ttl}),
+      ),
+      includePreview && targetAttachment.previewLocation
+        ? getAttachmentService().signPreview(targetAttachment.id, targetAttachment.previewLocation, parsedInput)
+        : undefined,
+    ]);
 
     return ApiResponse.builder<TAttachmentWithUrl>()
       .withStatus(HTTPStatusCode.OK)
@@ -42,6 +48,7 @@ export async function getAttachment(
         fileExtension: targetAttachment.fileExtension,
         contentType: targetAttachment.contentType as TAttachmentWithUrl['contentType'],
         location: targetAttachment.location,
+        ...(previewSignedUrl ? {previewSignedUrl} : {}),
         signedUrl: signedUrl as TAttachmentWithUrl['signedUrl'],
         createdAt: targetAttachment.createdAt.toISOString(),
       })

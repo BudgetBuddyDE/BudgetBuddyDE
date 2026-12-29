@@ -14,10 +14,10 @@ export class AttachmentCache {
   private readonly redisClient: Redis | null;
   private readonly namespace: string;
 
-  constructor() {
+  constructor(variant?: 'preview') {
     this.logger = logger.child({module: 'cache.attachments'});
     this.redisClient = config.redis.url ? getRedisClient() : null;
-    this.namespace = config.attachments.cacheNamespace;
+    this.namespace = config.attachments.cacheNamespace + (variant ? ':' + variant : '');
   }
 
   private getKey(key: string): `${string}:${string}` {

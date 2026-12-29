@@ -12,6 +12,7 @@ import {type AttachmentSchemas, attachments, transactionAttachments} from '@budg
 import type {Logger} from '@budgetbuddyde/logger';
 import {and, count, eq, inArray} from 'drizzle-orm';
 import {uuidv7} from 'uuidv7';
+import {createPreview} from './preview';
 import {config} from '../../config';
 import {db} from '../../db';
 import {AttachmentCache} from '../cache/attachment.cache';
@@ -37,6 +38,7 @@ type AttachmentWithSignedUrl = {
   contentType: string;
   location: string;
   createdAt: Date;
+  previewSignedUrl?: string;
   signedUrl: TAttachmentWithUrl['signedUrl'];
 };
 
@@ -45,6 +47,12 @@ type PaginationQuery = {
   to?: number;
   ttl?: number;
 };
+
+// Original and preview signing can start concurrently on the first request.
+let presigner: Promise<typeof import('@aws-sdk/s3-request-presigner')> | undefined;
+function loadPresigner() {
+  return (presigner ??= import('@aws-sdk/s3-request-presigner'));
+}
 
 const STORAGE_CLEANUP_ATTEMPTS = 3;
 const gzipAsync = promisify(gzip);
@@ -75,6 +83,7 @@ function getPaginationWindow({from = 0, to}: PaginationQuery): {from: number; li
 export class TransactionAttachmentHandler {
   protected readonly logger: Logger;
   protected readonly bucketName: string;
+  private readonly previewCache = new AttachmentCache('preview');
   protected readonly cache: AttachmentCache;
   protected readonly defaultTtl: number = config.attachments.signedUrlTtlSeconds;
 
@@ -196,32 +205,27 @@ export class TransactionAttachmentHandler {
   }
 
   /**
-   * Find attachments by owner and IDs
-   */
-  protected async findByOwnerAndIds(userId: string, attachmentIds: string[]) {
-    return db.query.attachments.findMany({
-      where: and(eq(attachments.ownerId, userId), inArray(attachments.id, attachmentIds)),
-    });
-  }
-
-  /**
    * Generate signed URL for a single attachment
    */
-  public async generateSignedUrl(attachment: AttachmentRecord, options: SignedUrlOptions = {}): Promise<string> {
+  public async generateSignedUrl(
+    attachment: Pick<AttachmentRecord, 'id' | 'location'>,
+    options: SignedUrlOptions = {},
+    cache = this.cache,
+  ): Promise<string> {
     const ttl = options.ttl || this.defaultTtl;
     // Only the default TTL is cached; custom TTLs would otherwise collide on the same key.
     const cacheable = ttl === this.defaultTtl;
 
     if (cacheable) {
-      const cachedUrl = await this.cache.retrieveSignedAttachmentUrl(attachment.id);
+      const cachedUrl = await cache.retrieveSignedAttachmentUrl(attachment.id);
       if (cachedUrl) {
         this.logger.debug('Serving signed attachment URL from cache');
         return cachedUrl;
       }
     }
 
+    const {getSignedUrl} = await loadPresigner();
     const {GetObjectCommand} = await import('@aws-sdk/client-s3');
-    const {getSignedUrl} = await import('@aws-sdk/s3-request-presigner');
     const command = new GetObjectCommand({
       Bucket: this.bucketName,
       Key: attachment.location,
@@ -230,7 +234,7 @@ export class TransactionAttachmentHandler {
     const signedUrl = await getSignedUrl(await getS3Client(), command, {expiresIn: ttl});
 
     if (cacheable) {
-      await this.cache.writeSignedAttachmentUrl(attachment.id, signedUrl, ttl);
+      await cache.writeSignedAttachmentUrl(attachment.id, signedUrl, ttl);
       this.logger.debug('Cached signed attachment URL', {ttl});
     }
 
@@ -243,6 +247,7 @@ export class TransactionAttachmentHandler {
   public async generateSignedUrls(
     attachments: {attachmentId: TAttachment['id']; objectStoreLocation: string}[],
     options: SignedUrlOptions = {},
+    cache = this.cache,
   ): Promise<{
     signedUrls: Map<TAttachment['id'], TSignedAttachmentUrl>;
     source: 'cache' | 'object_store' | undefined;
@@ -256,7 +261,7 @@ export class TransactionAttachmentHandler {
 
     // Bulk-read cached URLs for the default TTL only.
     const cachedUrls = cacheable
-      ? await this.cache.retrieveSignedAttachmentUrls(attachments.map(attachment => attachment.attachmentId))
+      ? await cache.retrieveSignedAttachmentUrls(attachments.map(attachment => attachment.attachmentId))
       : new Map<string, string>();
 
     const attachmentsWithCache: {attachmentId: TAttachment['id']; signedUrl: TSignedAttachmentUrl}[] = [];
@@ -284,8 +289,8 @@ export class TransactionAttachmentHandler {
     if (attachmentsToGenerate.length > 0) {
       this.logger.debug('Generating signed URLs from S3', {count: attachmentsToGenerate.length});
 
+      const {getSignedUrl} = await loadPresigner();
       const {GetObjectCommand} = await import('@aws-sdk/client-s3');
-      const {getSignedUrl} = await import('@aws-sdk/s3-request-presigner');
       const client = await getS3Client();
       newlyGeneratedResults = await Promise.all(
         attachmentsToGenerate.map(async attachment => {
@@ -305,7 +310,7 @@ export class TransactionAttachmentHandler {
       );
 
       if (cacheable) {
-        await this.cache.writeSignedAttachmentUrls(
+        await cache.writeSignedAttachmentUrls(
           newlyGeneratedResults.map(({attachmentId, signedUrl}) => ({
             attachmentId,
             signedUrl,
@@ -338,7 +343,41 @@ export class TransactionAttachmentHandler {
     return {signedUrls: urlMap, source};
   }
 
-  protected async cleanupStorageObjects(locations: readonly string[]): Promise<void> {
+  async signPreview(id: string, location: string, options: SignedUrlOptions) {
+    try {
+      return await this.generateSignedUrl({id, location}, options, this.previewCache);
+    } catch {
+      this.logger.warn('Preview signing failed, using stored attachment');
+      return undefined;
+    }
+  }
+
+  private async signPreviews(records: {id: string; previewLocation?: string | null}[], options: SignedUrlOptions) {
+    const inputs = records.flatMap(r =>
+      r.previewLocation ? [{attachmentId: r.id as TAttachment['id'], objectStoreLocation: r.previewLocation}] : [],
+    );
+    if (!inputs.length) return new Map<TAttachment['id'], string>();
+    try {
+      return (await this.generateSignedUrls(inputs, options, this.previewCache)).signedUrls;
+    } catch {
+      this.logger.warn('Preview signing failed, using stored attachments');
+      return new Map<TAttachment['id'], string>();
+    }
+  }
+
+  async storePreview(location: string, source: Buffer, storedBytes = source.length) {
+    const preview = await createPreview(source, config.attachments.imageOptimization.maxInputPixels);
+    if (!preview || preview.length >= storedBytes) return null;
+    const {PutObjectCommand} = await import('@aws-sdk/client-s3');
+    const key = location + '.preview.webp';
+    const client = await getS3Client();
+    await client.send(
+      new PutObjectCommand({Bucket: this.bucketName, Key: key, Body: preview, ContentType: 'image/webp'}),
+    );
+    return key;
+  }
+
+  async cleanupStorageObjects(locations: readonly string[]): Promise<void> {
     if (locations.length === 0) return;
 
     for (let attempt = 1; attempt <= STORAGE_CLEANUP_ATTEMPTS; attempt += 1) {
@@ -371,16 +410,11 @@ export class TransactionAttachmentHandler {
    * Delete attachments from S3 and database
    */
   public async deleteAttachments(userId: string, attachmentIds: string[]): Promise<number> {
-    // Find attachments owned by user
-    const targetAttachments = await this.findByOwnerAndIds(userId, attachmentIds);
-
-    if (targetAttachments.length === 0) {
-      this.logger.warn('No valid attachments found to delete');
-      return 0;
-    }
-
-    // Delete database metadata first so failed storage cleanup cannot leave broken attachment records.
-    await db.delete(attachments).where(and(eq(attachments.ownerId, userId), inArray(attachments.id, attachmentIds)));
+    // RETURNING captures a preview even if the backfill finished during deletion.
+    const targetAttachments = await db
+      .delete(attachments)
+      .where(and(eq(attachments.ownerId, userId), inArray(attachments.id, attachmentIds)))
+      .returning({id: attachments.id, location: attachments.location, previewLocation: attachments.previewLocation});
     this.logger.info('Deleted attachment entries from database', {count: targetAttachments.length});
 
     await this.cleanupDeletedAttachments(targetAttachments);
@@ -388,11 +422,20 @@ export class TransactionAttachmentHandler {
   }
 
   /** Only run after the metadata deletion has committed. */
-  async cleanupDeletedAttachments(records: readonly {id: string; location: string}[]) {
-    for (let offset = 0; offset < records.length; offset += 1000) {
-      const batch = records.slice(offset, offset + 1000);
-      await this.cleanupStorageObjects(batch.map(record => record.location));
-      await Promise.all(batch.map(record => this.cache.deleteSignedAttachmentUrl(record.id)));
+  async cleanupDeletedAttachments(records: readonly {id: string; location: string; previewLocation?: string | null}[]) {
+    for (let offset = 0; offset < records.length; offset += 500) {
+      const batch = records.slice(offset, offset + 500);
+      await this.cleanupStorageObjects(
+        batch.flatMap(record =>
+          record.previewLocation ? [record.location, record.previewLocation] : [record.location],
+        ),
+      );
+      await Promise.all(
+        batch.flatMap(record => [
+          this.cache.deleteSignedAttachmentUrl(record.id),
+          ...(record.previewLocation ? [this.previewCache.deleteSignedAttachmentUrl(record.id)] : []),
+        ]),
+      );
     }
   }
 
@@ -425,13 +468,14 @@ export class TransactionAttachmentHandler {
     // Upload all files to S3 before registering metadata so failed DB writes cannot leave broken records.
     const {PutObjectCommand} = await import('@aws-sdk/client-s3');
     const client = await getS3Client();
+    const previews = new Map<string, string>();
     const uploadResults = await mapWithConcurrencySettled(
       prepared,
       config.attachments.upload.processingConcurrency,
-      async ({mimeType, location, file}) => {
+      async ({attachmentId, mimeType, location, file}) => {
         const preparedBuffer = await TransactionAttachmentHandler.prepareAttachmentBuffer(file.buffer, mimeType);
         this.logger.debug('Uploading attachment to S3');
-        return client.send(
+        await client.send(
           new PutObjectCommand({
             Bucket: this.bucketName,
             Key: location,
@@ -440,12 +484,20 @@ export class TransactionAttachmentHandler {
             ContentEncoding: preparedBuffer.contentEncoding,
           }),
         );
+        try {
+          const source = preparedBuffer.contentEncoding === 'gzip' ? file.buffer : preparedBuffer.buffer;
+          const preview = await this.storePreview(location, source, preparedBuffer.buffer.length);
+          if (preview) previews.set(attachmentId, preview);
+        } catch {
+          this.logger.warn('Preview unavailable, keeping stored attachment');
+        }
       },
     );
 
     const uploadedLocations = uploadResults.flatMap((result, index) =>
       result.status === 'fulfilled' ? [prepared[index].location] : [],
     );
+    uploadedLocations.push(...previews.values());
     const failedUpload = uploadResults.find(result => result.status === 'rejected');
     if (failedUpload) {
       await this.cleanupStorageObjects(uploadedLocations);
@@ -462,6 +514,7 @@ export class TransactionAttachmentHandler {
             fileExtension,
             contentType: mimeType,
             location,
+            previewLocation: previews.get(attachmentId),
           })),
         );
         await tx
@@ -477,10 +530,16 @@ export class TransactionAttachmentHandler {
     this.logger.info('Uploaded transaction attachments', {count: prepared.length});
 
     // Generate signed URLs for all uploaded files
-    const {signedUrls} = await this.generateSignedUrls(
-      prepared.map(({attachmentId, location}) => ({attachmentId, objectStoreLocation: location})),
-      {ttl: this.defaultTtl},
-    );
+    const [{signedUrls}, previewUrls] = await Promise.all([
+      this.generateSignedUrls(
+        prepared.map(({attachmentId, location}) => ({attachmentId, objectStoreLocation: location})),
+        {ttl: this.defaultTtl},
+      ),
+      this.signPreviews(
+        Array.from(previews, ([id, previewLocation]) => ({id, previewLocation})),
+        {},
+      ),
+    ]);
 
     return prepared.map(({attachmentId, fileExtension, mimeType, location, file}) => ({
       id: attachmentId,
@@ -490,6 +549,7 @@ export class TransactionAttachmentHandler {
       contentType: mimeType,
       location,
       createdAt: new Date(),
+      previewSignedUrl: previewUrls.get(attachmentId),
       signedUrl: signedUrls.get(attachmentId) as TAttachmentWithUrl['signedUrl'],
     }));
   }
@@ -535,6 +595,7 @@ export class TransactionAttachmentHandler {
           fileExtension: attachments.fileExtension,
           contentType: attachments.contentType,
           location: attachments.location,
+          previewLocation: attachments.previewLocation,
           createdAt: attachments.createdAt,
         })
         .from(attachments)
@@ -552,16 +613,20 @@ export class TransactionAttachmentHandler {
       return {attachments: [], totalCount};
     }
 
-    const {signedUrls} = await this.generateSignedUrls(
-      records.map(r => ({
-        attachmentId: r.id as TAttachment['id'],
-        objectStoreLocation: r.location,
-      })),
-      {ttl},
-    );
+    const [{signedUrls}, previewUrls] = await Promise.all([
+      this.generateSignedUrls(
+        records.map(r => ({
+          attachmentId: r.id as TAttachment['id'],
+          objectStoreLocation: r.location,
+        })),
+        {ttl},
+      ),
+      this.signPreviews(records, {ttl}),
+    ]);
 
-    const result: AttachmentWithSignedUrl[] = records.map(r => ({
+    const result: AttachmentWithSignedUrl[] = records.map(({previewLocation: _previewLocation, ...r}) => ({
       ...r,
+      previewSignedUrl: previewUrls.get(r.id as TAttachment['id']),
       id: r.id as TAttachment['id'],
       signedUrl: signedUrls.get(r.id as TAttachment['id']) as TAttachmentWithUrl['signedUrl'],
     }));

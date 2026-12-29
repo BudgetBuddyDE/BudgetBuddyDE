@@ -28,6 +28,7 @@ export const Attachment = z.object({
 
 export const AttachmentWithUrl = Attachment.extend({
   signedUrl: z.url(),
+  previewSignedUrl: z.url().optional(),
 });
 
 export const GetAttachmentResponse = ApiResponse.extend({
