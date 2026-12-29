@@ -365,7 +365,7 @@ export class TransactionAttachmentHandler {
     }
   }
 
-  async storePreview(location: string, source: Buffer, storedBytes = source.length) {
+  private async storePreview(location: string, source: Buffer, storedBytes: number) {
     const preview = await createPreview(source, config.attachments.imageOptimization.maxInputPixels);
     if (!preview || preview.length >= storedBytes) return null;
     const {PutObjectCommand} = await import('@aws-sdk/client-s3');
@@ -377,7 +377,7 @@ export class TransactionAttachmentHandler {
     return key;
   }
 
-  async cleanupStorageObjects(locations: readonly string[]): Promise<void> {
+  private async cleanupStorageObjects(locations: readonly string[]): Promise<void> {
     if (locations.length === 0) return;
 
     for (let attempt = 1; attempt <= STORAGE_CLEANUP_ATTEMPTS; attempt += 1) {
@@ -410,7 +410,6 @@ export class TransactionAttachmentHandler {
    * Delete attachments from S3 and database
    */
   public async deleteAttachments(userId: string, attachmentIds: string[]): Promise<number> {
-    // RETURNING captures a preview even if the backfill finished during deletion.
     const targetAttachments = await db
       .delete(attachments)
       .where(and(eq(attachments.ownerId, userId), inArray(attachments.id, attachmentIds)))

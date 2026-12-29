@@ -13,7 +13,6 @@ import {authExportHandler} from './authExport';
 import {config} from './config';
 import {checkConnection, pool} from './db';
 import {closeRedis, getAuthRedisClient, getRedisClient} from './db/redis';
-import {backfillAttachmentPreviews} from './jobs/backfillAttachmentPreviews';
 import {processRecurringPayments} from './jobs/processRecurringPayments';
 import {logger} from './lib/logger';
 import {destroyS3Client} from './lib/s3';
@@ -200,7 +199,6 @@ export function createApp(): Express {
   return app;
 }
 
-let previewJob: {controller: AbortController; done: Promise<void>} | undefined;
 let scheduledJob: ReturnType<typeof cron.schedule> | undefined;
 
 async function stopServer(server: Server, signal: NodeJS.Signals): Promise<void> {
@@ -208,9 +206,7 @@ async function stopServer(server: Server, signal: NodeJS.Signals): Promise<void>
     signal === 'SIGINT' ? 'Received SIGINT. Shutting down gracefully' : 'Received SIGTERM. Shutting down gracefully',
   );
   scheduledJob?.stop();
-  const closed = new Promise<void>(resolve => server.close(() => resolve()));
-  previewJob?.controller.abort();
-  await Promise.all([closed, previewJob?.done]);
+  await new Promise<void>(resolve => server.close(() => resolve()));
   await Promise.allSettled([pool.end(), closeRedis()]);
   destroyS3Client();
   logger.info('Shutdown complete');
@@ -228,8 +224,6 @@ export function startServer(): Server {
       logLevel: config.log.level,
     });
 
-    const controller = new AbortController();
-    previewJob = {controller, done: backfillAttachmentPreviews(controller.signal)};
     const recurringPaymentsJob = config.jobs.recurringPayments;
     scheduledJob = cron.schedule(recurringPaymentsJob.schedule, processRecurringPayments, {
       name: recurringPaymentsJob.name,

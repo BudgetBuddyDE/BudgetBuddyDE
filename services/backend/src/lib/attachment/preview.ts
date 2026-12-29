@@ -1,4 +1,4 @@
-/** Both uploads and the one-time backfill use the same stored source. */
+/** Return a smaller WebP preview when the uploaded image can be converted. */
 export async function createPreview(source: Buffer, maxInputPixels: number) {
   const {default: sharp} = await import('sharp');
   const image = sharp(source, {limitInputPixels: maxInputPixels});
