@@ -1,19 +1,11 @@
 import {afterEach, describe, expect, it, vi} from 'vite-plus/test';
 import {SnackbarProvider} from '@/components/Snackbar';
+import {apiClient} from '@/test/mocks/apiClient';
 import {fireEvent, render, screen} from '@/test/testing-library';
 import {DataExport} from './DataExport';
 
-const {exportApplicationArchive, exportAuthArchive} = vi.hoisted(() => ({
-  exportApplicationArchive: vi.fn(),
-  exportAuthArchive: vi.fn(),
-}));
-
-vi.mock('@/apiClient', () => ({
-  apiClient: {
-    auth: {dataExport: {exportArchive: exportAuthArchive}},
-    backend: {application: {exportArchive: exportApplicationArchive}},
-  },
-}));
+const exportApplicationArchive = apiClient.backend.application.exportArchive;
+const exportAuthArchive = apiClient.auth.dataExport.exportArchive;
 
 describe('DataExport', () => {
   afterEach(() => {

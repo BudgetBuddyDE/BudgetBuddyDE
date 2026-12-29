@@ -22,6 +22,7 @@ async function run(id){
  logger.info('Request completed',{userId:id,email:'secret@example.test',cookie:'private-value',durationMs:12});
  logger.error(new Error('private-value'));
  logger.warn('Bearer privatecredential');
+ logger.error('Error handling /error route: %o',new Error('private-value'),{operation:'localOnly'});
  });
  });
 }
@@ -62,12 +63,16 @@ it.each([
         .trim()
         .split('\n')
         .map(line => JSON.parse(line));
-      expect(rows).toHaveLength(6);
+      expect(rows).toHaveLength(8);
+      expect(rows.filter(row => row.msg === 'Error handling /error route' && row.err.type === 'Error')).toHaveLength(2);
+      expect(new Set(rows.map(r => r.requestId)).size).toBe(2);
       expect(new Set(rows.map(r => r.user_pseudonym)).size).toBe(2);
       expect(rows.every(r => !!r.trace_id === tracing)).toBe(true);
       expect(seen['/v1/logs']?.length ?? 0).toBe(Number(logging));
       expect(seen['/v1/traces']?.length ?? 0).toBe(Number(tracing));
       const bytes = Buffer.concat(Object.values(seen).flat());
+      if (logging) expect(bytes.includes('Error handling /error route')).toBe(true);
+      expect(bytes.includes('localOnly')).toBe(false);
       expect(stdout + bytes.toString()).not.toMatch(/secret@example|private-value|privatecredential|test-one|test-two/);
       for (const row of rows) {
         expect(row.user_pseudonym).toMatch(/^usr_[0-9a-f]{64}$/);

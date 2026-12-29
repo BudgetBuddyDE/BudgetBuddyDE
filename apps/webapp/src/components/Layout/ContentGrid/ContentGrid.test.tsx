@@ -27,9 +27,4 @@ describe('ContentGrid', () => {
     render(<ContentGrid title="Go Back Page" withNavigateBack navigateBackPath="/home" />);
     expect(screen.getByRole('link')).toBeInTheDocument();
   });
-
-  it('renders without crashing when only title is provided', () => {
-    const {container} = render(<ContentGrid title="Minimal" />);
-    expect(container).not.toBeEmptyDOMElement();
-  });
 });

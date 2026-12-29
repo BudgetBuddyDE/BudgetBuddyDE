@@ -7,16 +7,16 @@ describe('Api', () => {
     vi.unstubAllGlobals();
   });
 
-  it('uses the backend URL for integrated authentication exports', async () => {
+  it.each(['json', 'csv'] as const)('exports %s with credentials and no cache', async format => {
     const fetchMock = vi.fn().mockResolvedValue(new Response('archive'));
     vi.stubGlobal('fetch', fetchMock);
 
-    const [archive, error] = await new Api('https://backend.example').auth.dataExport.exportArchive('json');
+    const [archive, error] = await new Api('https://backend.example').auth.dataExport.exportArchive(format);
 
     expect(error).toBeNull();
     await expect(archive?.text()).resolves.toBe('archive');
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://backend.example/api/auth/export?format=json',
+      'https://backend.example/api/auth/export?format=' + format,
       expect.objectContaining({credentials: 'include', cache: 'no-store'}),
     );
   });

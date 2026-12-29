@@ -319,23 +319,27 @@ describe('relational transaction and recurring payment ownership', () => {
         expect(mocks.db.transaction).not.toHaveBeenCalled();
       },
     );
-    it(`${entity.name} rejects replacement references in update and batch update`, async () => {
-      mocks.db.query[entity.name].findMany.mockResolvedValue([{id: ID}]);
-      mocks.db.query.categories.findMany.mockResolvedValue([]);
-      expect((await requestRouter(entity.router, OWNER, `/${ID}`, {method: 'PUT', body: entity.body})).status).toBe(
-        400,
-      );
-      expect(
-        (
-          await requestRouter(entity.router, OWNER, '/batch', {
-            method: 'PUT',
-            body: {updates: [{id: ID, data: {categoryId: CATEGORY}}]},
-          })
-        ).status,
-      ).toBe(400);
-      expect(mocks.db.update).not.toHaveBeenCalled();
-      expect(mocks.db.transaction).not.toHaveBeenCalled();
-    });
+    it.each(['categories', 'paymentMethods'] as const)(
+      `${entity.name} rejects foreign %s on update and batch update`,
+      async relation => {
+        mocks.db.query[entity.name].findMany.mockResolvedValue([{id: ID}]);
+        mocks.db.query[relation].findMany.mockResolvedValue([]);
+        const data = relation === 'categories' ? {categoryId: CATEGORY} : {paymentMethodId: PAYMENT};
+        expect((await requestRouter(entity.router, OWNER, `/${ID}`, {method: 'PUT', body: entity.body})).status).toBe(
+          400,
+        );
+        expect(
+          (
+            await requestRouter(entity.router, OWNER, '/batch', {
+              method: 'PUT',
+              body: {updates: [{id: ID, data}]},
+            })
+          ).status,
+        ).toBe(400);
+        expect(mocks.db.update).not.toHaveBeenCalled();
+        expect(mocks.db.transaction).not.toHaveBeenCalled();
+      },
+    );
   }
   it('returns transaction details when attachment retrieval fails', async () => {
     mocks.attachments.findAttachmentsByTransactionId.mockRejectedValueOnce(new Error('storage unavailable'));

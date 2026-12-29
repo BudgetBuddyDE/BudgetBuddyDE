@@ -96,7 +96,9 @@ export async function createMcpRouter(): Promise<Router> {
     const close = () => (closing ??= server.close().finally(() => activeServers.delete(close)));
     activeServers.add(close);
     const onClose = () => {
-      void close().catch(() => mcpLogger.error('MCP cleanup failed'));
+      void close().catch(error =>
+        mcpLogger.error('MCP cleanup failed', error instanceof Error ? error : new Error('Unknown cleanup error')),
+      );
     };
     req.once('aborted', onClose);
     res.once('close', onClose);
@@ -132,7 +134,7 @@ export async function createMcpRouter(): Promise<Router> {
     } else if (error.type === 'entity.parse.failed') {
       res.status(400).json({jsonrpc: '2.0', error: {code: -32700, message: 'Parse error'}, id: null});
     } else {
-      mcpLogger.error('MCP request failed', new Error('MCP request failed'));
+      mcpLogger.error('MCP request failed', error instanceof Error ? error : new Error('Unknown request error'));
       res.status(500).json({error: 'Internal Server Error'});
     }
   };

@@ -27,11 +27,6 @@ describe('PageHeader', () => {
 
   it('does not render a back button when withNavigateBack is false', () => {
     render(<PageHeader title="No Back" withNavigateBack={false} />);
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
-  });
-
-  it('renders without crashing when only title is provided', () => {
-    const {container} = render(<PageHeader title="Simple" />);
-    expect(container).not.toBeEmptyDOMElement();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 });

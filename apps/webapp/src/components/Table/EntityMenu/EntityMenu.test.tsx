@@ -8,11 +8,6 @@ type TestEntity = {id: number; name: string};
 const entity: TestEntity = {id: 1, name: 'Test Item'};
 
 describe('EntityMenu', () => {
-  it('renders without crashing', () => {
-    const {container} = render(<EntityMenu entity={entity} handleEditEntity={vi.fn()} handleDeleteEntity={vi.fn()} />);
-    expect(container).not.toBeEmptyDOMElement();
-  });
-
   it('shows Edit and Delete options when the menu button is clicked', async () => {
     render(<EntityMenu entity={entity} handleEditEntity={vi.fn()} handleDeleteEntity={vi.fn()} />);
     await act(async () => {

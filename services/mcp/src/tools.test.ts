@@ -66,7 +66,10 @@ const attachment = {
 interface ToolCase {
   name: string;
   input: Record<string, unknown>;
-  args: unknown[];
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  path: string;
+  query?: Record<string, string>;
+  body?: Record<string, unknown>;
   data: unknown;
 }
 const cases: ToolCase[] = [];
@@ -80,17 +83,22 @@ function addCrud(
   deleteData: unknown = [entity],
 ): void {
   const query = {from: 0, to: 5};
+  const path =
+    singular === 'payment_method' ? 'paymentMethod' : singular === 'recurring_payment' ? 'recurringPayment' : singular;
+  const item = path + '/' + id;
   cases.push(
-    {name: `list_${plural}`, input: query, args: [query], data: [expanded]},
-    {name: `get_${singular}`, input: {id}, args: [id], data: expanded},
-    {name: `create_${singular}`, input: payload, args: [payload], data: mutationData},
+    {name: `list_${plural}`, input: query, method: 'GET', path, query: {from: '0', to: '5'}, data: [expanded]},
+    {name: `get_${singular}`, input: {id}, method: 'GET', path: item, data: expanded},
+    {name: `create_${singular}`, input: payload, method: 'POST', path, body: payload, data: mutationData},
     {
       name: `update_${singular}`,
       input: {id, ...payload},
-      args: [id, payload],
+      method: 'PUT',
+      path: item,
+      body: payload,
       data: mutationData,
     },
-    {name: `delete_${singular}`, input: {id}, args: [id], data: deleteData},
+    {name: `delete_${singular}`, input: {id}, method: 'DELETE', path: item, data: deleteData},
   );
 }
 addCrud('category', 'categories', {name: 'Food', description: null}, category);
@@ -123,9 +131,7 @@ addCrud(
   transaction,
   expandedTransaction,
 );
-cases.find(test => test.name === 'list_transactions')!.args = [
-  {from: 0, to: 5, $dateFrom: undefined, $dateTo: undefined},
-];
+
 addCrud(
   'recurring_payment',
   'recurring_payments',
@@ -146,19 +152,25 @@ cases.push(
   {
     name: 'list_recurring_payment_occurrences',
     input: {dateFrom: '2026-10-01', dateTo: '2026-10-31', includePaused: true, from: 0, to: 5},
-    args: [{$dateFrom: '2026-10-01', $dateTo: '2026-10-31', $includePaused: true, from: 0, to: 5}],
+    method: 'GET',
+    path: 'recurringPayment/occurrences',
+    query: {$dateFrom: '2026-10-01', $dateTo: '2026-10-31', $includePaused: 'true', from: '0', to: '5'},
     data: [{scheduledFor: '2026-10-05', recurringPayment: expandedRecurringPayment}],
   },
   {
     name: 'get_attachment',
     input: {id, ttl: 120},
-    args: [id, {ttl: 120}],
+    method: 'GET',
+    path: 'attachment/' + id,
+    query: {ttl: '120'},
     data: attachment,
   },
   {
     name: 'list_transaction_attachments',
     input: {transactionId: id, from: 0, to: 5},
-    args: [id, {from: 0, to: 5}],
+    method: 'GET',
+    path: 'transaction/' + id + '/attachments',
+    query: {from: '0', to: '5'},
     data: [attachment],
   },
 );
@@ -236,11 +248,14 @@ describe('MCP SDK tool contracts', () => {
         const [url, options] = send.mock.calls[index];
         const headers = new Headers(options?.headers);
         expect(headers.get('Authorization')).toBe('Bearer ' + ['alice', 'bob'][index]);
-        expect(String(url)).toContain('http://backend.test/api/');
-        if (options?.body) {
+        const endpoint = new URL(String(url));
+        expect(endpoint.origin + endpoint.pathname).toBe('http://backend.test/api/' + test.path);
+        expect([...endpoint.searchParams].sort()).toEqual(Object.entries(test.query ?? {}).sort());
+        expect(options?.method).toBe(test.method);
+        if (test.body) {
           expect(headers.get('content-type')).toBe('application/json');
-          expect(JSON.parse(String(options.body))).toEqual(test.args.at(-1));
-        }
+          expect(JSON.parse(String(options?.body))).toEqual(test.body);
+        } else expect(options?.body).toBeUndefined();
         expect(result.isError).toBeUndefined();
         expect(JSON.parse(text(result))).toEqual(JSON.parse(JSON.stringify(response(test.data))));
       }

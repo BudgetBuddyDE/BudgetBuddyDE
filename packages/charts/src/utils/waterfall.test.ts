@@ -28,4 +28,13 @@ describe('cash flow ranges', () => {
       [-300, 0],
     ]);
   });
+  it('starts the next change at the reported subtotal', () => {
+    expect(
+      buildWaterfall([
+        {label: 'start', value: 100},
+        {label: 'adjusted', value: 40, isTotal: true},
+        {label: 'cost', value: -60},
+      ])[2],
+    ).toMatchObject({range: [-20, 40], balance: -20});
+  });
 });

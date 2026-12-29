@@ -255,7 +255,9 @@ function runReportJob(): void {
 }
 
 async function stopServer(server: Server, signal: NodeJS.Signals): Promise<void> {
-  logger.info('Received %s, shutting down gracefully', signal);
+  logger.info(
+    signal === 'SIGINT' ? 'Received SIGINT. Shutting down gracefully' : 'Received SIGTERM. Shutting down gracefully',
+  );
   for (const job of scheduledJobs.splice(0)) job.stop();
   const pendingReportJob = activeReportJob;
   const closed = new Promise<void>(resolve => server.close(() => resolve()));
@@ -272,16 +274,11 @@ async function stopServer(server: Server, signal: NodeJS.Signals): Promise<void>
 export function startServer(): Server {
   const app = createApp();
   const server = app.listen(config.port, () => {
-    const options = {
-      'Application Name': config.service,
-      'Application Version': config.version,
-      'Runtime Environment': config.runtime,
-      'Node Version': process.version,
-      'Log Level': config.log.level,
-      'Server Port': config.port,
-      'Trusted Origins': JSON.stringify(config.cors.origin),
-    };
-    logger.info('%s is available under http://localhost:%d', config.service, config.port, {...options});
+    logger.info('Backend service is available', {
+      port: config.port,
+      nodeVersion: process.version,
+      logLevel: config.log.level,
+    });
 
     const recurringPaymentsJob = config.jobs.recurringPayments;
     scheduledJobs.push(
@@ -290,17 +287,11 @@ export function startServer(): Server {
         timezone: recurringPaymentsJob.timezone,
       }),
     );
-    logger.info(
-      'Scheduled job "%s" with schedule "%s" (%s timezone)',
-      recurringPaymentsJob.name,
-      recurringPaymentsJob.schedule,
-      recurringPaymentsJob.timezone,
-      {
-        job: recurringPaymentsJob.name,
-        schedule: recurringPaymentsJob.schedule,
-        timezone: recurringPaymentsJob.timezone,
-      },
-    );
+    logger.info('Scheduled recurring payments job', {
+      job: recurringPaymentsJob.name,
+      schedule: recurringPaymentsJob.schedule,
+      timezone: recurringPaymentsJob.timezone,
+    });
 
     if (config.reports?.enabled && config.jobs.reportEmails) {
       const reportEmailsJob = config.jobs.reportEmails;
@@ -310,17 +301,11 @@ export function startServer(): Server {
           timezone: reportEmailsJob.timezone,
         }),
       );
-      logger.info(
-        'Scheduled job "%s" with schedule "%s" (%s timezone)',
-        reportEmailsJob.name,
-        reportEmailsJob.schedule,
-        reportEmailsJob.timezone,
-        {
-          job: reportEmailsJob.name,
-          schedule: reportEmailsJob.schedule,
-          timezone: reportEmailsJob.timezone,
-        },
-      );
+      logger.info('Scheduled monthly report job', {
+        job: reportEmailsJob.name,
+        schedule: reportEmailsJob.schedule,
+        timezone: reportEmailsJob.timezone,
+      });
     }
   });
 

@@ -3,8 +3,9 @@ import {createHmac, randomUUID} from 'node:crypto';
 import {context, isSpanContextValid, logs, ROOT_CONTEXT, SpanStatusCode, trace} from '@opentelemetry/api';
 import pino from 'pino';
 import pretty from 'pino-pretty';
-import {createLogger, getLogLevel} from './logger';
-import type {LogEvent, LogLevel, LogThreshold} from './types';
+import {EventLogger, getLogLevel} from './logger';
+import {restrictedMessage} from './normalizer';
+import type {LogError, LogEvent, LogLevel, Logger, LogThreshold} from './types';
 
 type RequestFields = {requestId: string; user_pseudonym?: string};
 // Next.js may evaluate instrumentation and route handlers in separate module graphs.
@@ -140,13 +141,80 @@ function sanitizeErrorMessage(value: string): string | undefined {
   if (!normalized) return undefined;
   return normalized.length > 300 ? `${normalized.slice(0, 297)}...` : normalized;
 }
+
+const diagnosticNumbers = new Set([
+  'count',
+  'totalCount',
+  'cachedCount',
+  'generatedCount',
+  'recurringPaymentCount',
+  'deletedCount',
+  'attempt',
+  'retryCount',
+  'ttl',
+  'port',
+]);
+const diagnosticFields = new Set([
+  'operation',
+  'table',
+  'job',
+  'logLevel',
+  'nodeVersion',
+  'event',
+  'className',
+  'methodName',
+]);
+const errorTypes = new Set([
+  'Error',
+  'TypeError',
+  'RangeError',
+  'SyntaxError',
+  'ZodError',
+  'DatabaseError',
+  'DrizzleQueryError',
+  'CacheError',
+  'NotFoundError',
+  'ConflictError',
+  'APIError',
+]);
+
+function serializeError(error: LogError, development: boolean, details: boolean): Record<string, unknown> {
+  const type = details || errorTypes.has(error.name) ? error.name : 'Error';
+  const result: Record<string, unknown> = {type};
+  if (error.code) result.code = error.code;
+  if (development) {
+    if (details) result.message = error.message;
+    const stack = details ? error.stack : error.stack?.split('\n').slice(1).join('\n');
+    if (stack) result.stack = stack;
+    if (error.cause instanceof Error) result.cause = serializeError(error.cause, development, details);
+  }
+  return result;
+}
+
+function stdoutFields(event: LogEvent, development: boolean, details: boolean) {
+  const fields: Record<string, unknown> = {};
+  if (event.error) fields.err = serializeError(event.error, development, details);
+  for (const [key, value] of Object.entries(event)) {
+    if (diagnosticNumbers.has(key) && typeof value === 'number' && Number.isFinite(value)) fields[key] = value;
+    if (typeof value !== 'string') continue;
+    if (diagnosticFields.has(key) && /^[\w.-]{1,70}$/.test(value)) fields[key] = value;
+    if (key === 'timezone' && /^[A-Za-z_]+(?:\/[A-Za-z_]+){0,2}$/.test(value)) fields.timezone = value;
+    if (key === 'schedule' && /^[\d*, /-]{1,60}$/.test(value)) fields.schedule = value;
+    if (key === 'scheduledFor' && /^\d{4}-\d{2}-\d{2}$/.test(value)) fields.scheduledFor = value;
+    if (details && value === '[REDACTED]' && /^(authorization|cookie|password|token)$/i.test(key)) fields[key] = value;
+  }
+  return fields;
+}
+
 export function createServiceLogger(
   service: {service: string; runtime: string; version: string},
   threshold: LogThreshold = getLogLevel(process.env.LOG_LEVEL),
-) {
-  const options = {level: threshold, base: service};
-  const output = service.runtime === 'development' ? pino(options, pretty({sync: true})) : pino(options);
-  function sink(event: LogEvent) {
+): Logger {
+  // Pino's default err serializer would flatten our sanitized cause and report its type as Object.
+  const options = {level: threshold, base: service, serializers: {err: (err: unknown) => err}};
+  const development = service.runtime === 'development';
+  const output = development ? pino(options, pretty({sync: true})) : pino(options);
+  return new EventLogger(threshold, (event, template) => {
     const span = trace.getActiveSpan()?.spanContext();
     const fields: Record<string, string | number> = {...requests.getStore()};
     for (const [key, value] of Object.entries(event)) {
@@ -176,20 +244,25 @@ export function createServiceLogger(
     )
       fields.route = event.route;
     if (event.cache === 'hit' || event.cache === 'miss') fields.cache = event.cache;
-    if (event.error)
-      fields.error_type = ['Error', 'TypeError', 'RangeError', 'ZodError'].includes(event.error.name)
-        ? event.error.name
-        : 'Error';
-    // Never forward arbitrary strings from SDKs, DB errors or authentication callbacks.
-    const message = event.safeMessage === true ? event.message : 'Application ' + event.level;
+    if (event.error) fields.error_type = errorTypes.has(event.error.name) ? event.error.name : 'Error';
+    const label = restrictedMessage(template, event.level);
+    // SDKs, auth callbacks and database errors can contain arbitrary payloads even in development.
+    const restrictedSource =
+      event.authStage ||
+      /^(auth|mcp|redis|cache|pool|drizzle|application|proxy|recurring|.*attachment)/i.test(
+        String(fields.module ?? ''),
+      );
+    const details = development && !restrictedSource;
     const correlation = span && isSpanContextValid(span) ? {trace_id: span.traceId, span_id: span.spanId} : {};
-    output[event.level]({...fields, ...correlation}, message);
+    output[event.level](
+      {...fields, ...correlation, ...stdoutFields(event, development, details)},
+      details ? event.message : label,
+    );
     logs.getLogger('budgetbuddy').emit({
       severityNumber: severity[event.level],
       severityText: event.level.toUpperCase(),
-      body: message,
+      body: label,
       attributes: fields,
     });
-  }
-  return createLogger({threshold, sinks: [sink], safeTemplates: true});
+  });
 }

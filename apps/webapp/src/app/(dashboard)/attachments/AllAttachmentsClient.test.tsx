@@ -9,19 +9,6 @@ import {renderWithLocale} from '@/test/render';
 
 const {noResultsMock} = vi.hoisted(() => ({noResultsMock: vi.fn()}));
 
-vi.mock('@/apiClient', () => ({
-  apiClient: {
-    backend: {
-      attachment: {
-        deleteById: vi.fn(),
-      },
-      transaction: {
-        getAllTransactionAttachments: vi.fn(),
-      },
-    },
-  },
-}));
-
 vi.mock('@/components/Snackbar', () => ({
   useSnackbarContext: () => ({showSnackbar: vi.fn()}),
 }));

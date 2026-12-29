@@ -18,14 +18,7 @@ describe('FilterButton', () => {
 
   it('shows "Filters active" tooltip text when isActive is true', () => {
     render(<FilterButton isActive />);
-    // The tooltip title is accessible via aria or title attribute
-    const button = screen.getByRole('button');
-    expect(button).toBeInTheDocument();
-  });
-
-  it('renders without crashing when no props are provided', () => {
-    const {container} = render(<FilterButton />);
-    expect(container).not.toBeEmptyDOMElement();
+    expect(screen.getByRole('button', {name: 'Filters active'})).toBeInTheDocument();
   });
 
   it('does not throw when onClick is not provided', () => {

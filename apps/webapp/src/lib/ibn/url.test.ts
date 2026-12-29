@@ -6,63 +6,19 @@ import {
   stripIntentSearchParams,
 } from './url';
 
-const expectSerializedIntent = (href: string, expectedPath: string, expectedQuery: string) => {
-  const [path, query] = href.split('?');
-  expect(path).toBe(expectedPath);
-  expect(query).toBe(expectedQuery);
-};
-
 describe('IBN URL contract', () => {
-  it('serializes all create routes exactly', () => {
-    expectSerializedIntent(
-      buildIntentHref({entity: 'transaction', action: 'create'}),
-      '/transactions',
-      'ibnEntity=transaction&ibnAction=create',
-    );
-    expectSerializedIntent(
-      buildIntentHref({entity: 'recurringPayment', action: 'create'}),
-      '/recurringPayments',
-      'ibnEntity=recurringPayment&ibnAction=create',
-    );
-    expectSerializedIntent(
-      buildIntentHref({entity: 'paymentMethod', action: 'create'}),
-      '/paymentMethods',
-      'ibnEntity=paymentMethod&ibnAction=create',
-    );
-    expectSerializedIntent(
-      buildIntentHref({entity: 'category', action: 'create'}),
-      '/categories',
-      'ibnEntity=category&ibnAction=create',
-    );
-    expectSerializedIntent(
-      buildIntentHref({entity: 'budget', action: 'create'}),
-      '/dashboard/budget',
-      'ibnEntity=budget&ibnAction=create',
-    );
-    expectSerializedIntent(
-      buildIntentHref({entity: 'apiKey', action: 'create'}),
-      '/settings/api',
-      'ibnEntity=apiKey&ibnAction=create',
-    );
-    expectSerializedIntent(
-      buildIntentHref({entity: 'attachment', action: 'create', parentEntity: 'transaction', parentId: 'tx-1'}),
-      '/transactions',
-      'ibnEntity=attachment&ibnAction=create&ibnParentEntity=transaction&ibnParentId=tx-1',
-    );
-  });
-
-  it('builds the transaction create href exactly', () => {
-    expect(buildIntentHref({entity: 'transaction', action: 'create'})).toBe(
-      '/transactions?ibnEntity=transaction&ibnAction=create',
-    );
-  });
-
-  it('builds the attachment create href exactly', () => {
-    expect(
-      buildIntentHref({entity: 'attachment', action: 'create', parentEntity: 'transaction', parentId: 'tx-1'}),
-    ).toBe('/transactions?ibnEntity=attachment&ibnAction=create&ibnParentEntity=transaction&ibnParentId=tx-1');
-  });
-
+  it.each([
+    [{entity: 'transaction', action: 'create'}, '/transactions?ibnEntity=transaction&ibnAction=create'],
+    [{entity: 'recurringPayment', action: 'create'}, '/recurringPayments?ibnEntity=recurringPayment&ibnAction=create'],
+    [{entity: 'paymentMethod', action: 'create'}, '/paymentMethods?ibnEntity=paymentMethod&ibnAction=create'],
+    [{entity: 'category', action: 'create'}, '/categories?ibnEntity=category&ibnAction=create'],
+    [{entity: 'budget', action: 'create'}, '/dashboard/budget?ibnEntity=budget&ibnAction=create'],
+    [{entity: 'apiKey', action: 'create'}, '/settings/api?ibnEntity=apiKey&ibnAction=create'],
+    [
+      {entity: 'attachment', action: 'create', parentEntity: 'transaction', parentId: 'tx-1'},
+      '/transactions?ibnEntity=attachment&ibnAction=create&ibnParentEntity=transaction&ibnParentId=tx-1',
+    ],
+  ] as const)('builds the exact create URL for %o', (intent, url) => expect(buildIntentHref(intent)).toBe(url));
   it('serializes edit and delete IDs', () => {
     expect(serializeIntentToSearchParams({entity: 'category', action: 'edit', id: 'cat-1'}).toString()).toBe(
       'ibnEntity=category&ibnAction=edit&ibnId=cat-1',

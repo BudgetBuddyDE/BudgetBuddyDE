@@ -43,13 +43,17 @@ describe('DataTable', () => {
   });
 
   it('shows loading state', async () => {
-    const {container} = render(<DataTable data={[]} columns={mockColumns} isLoading />);
-
-    await waitFor(() => {
-      // DataGrid shows loading overlay which may contain a progressbar or loading indicator
-      const grid = container.querySelector('.MuiDataGrid-root');
-      expect(grid).toBeInTheDocument();
-    });
+    const {rerender} = render(
+      <DataTable
+        data={[]}
+        columns={mockColumns}
+        isLoading
+        dataGridProps={{slotProps: {loadingOverlay: {noRowsVariant: 'linear-progress'}}}}
+      />,
+    );
+    expect(await screen.findByRole('progressbar')).toBeInTheDocument();
+    rerender(<DataTable data={[]} columns={mockColumns} />);
+    await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument());
   });
 
   it('shows error state', () => {
@@ -93,20 +97,23 @@ describe('DataTable', () => {
     expect(onSelectionChange).toHaveBeenCalled();
   });
 
-  it('respects pagination settings', async () => {
+  it('shows only the selected page and reports the change', async () => {
+    const onPaginationModelChange = vi.fn();
     render(
       <DataTable
         data={mockProducts}
         columns={mockColumns}
         pagination
-        pageSizeOptions={[5, 10, 25]}
-        dataGridProps={{initialState: {pagination: {paginationModel: {page: 0, pageSize: 10}}}}}
+        pageSizeOptions={[2, 5]}
+        dataGridProps={{onPaginationModelChange, initialState: {pagination: {paginationModel: {page: 0, pageSize: 2}}}}}
       />,
     );
-
-    await waitFor(() => {
-      expect(screen.getByText('Laptop')).toBeInTheDocument();
-    });
+    expect(await screen.findByText('Laptop')).toBeInTheDocument();
+    expect(screen.queryByText('Book')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', {name: /next page/i}));
+    expect(await screen.findByText('Book')).toBeInTheDocument();
+    expect(screen.queryByText('Laptop')).not.toBeInTheDocument();
+    expect(onPaginationModelChange.mock.calls.map(([model]) => model)).toEqual([{page: 1, pageSize: 2}]);
   });
 
   it('renders custom empty message', async () => {
