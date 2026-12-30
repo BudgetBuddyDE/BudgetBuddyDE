@@ -25,6 +25,7 @@ run:
       test "$(node --version)" = "v$(cat .node-version)"
       test "$(pnpm --version)" = "$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '')")"
       vp install --frozen-lockfile
+      node --test ci/railway-iac.test.mjs
       pnpm exec tsc --noEmit --strict --skipLibCheck \
         --target es2023 --module esnext --moduleResolution bundler .railway/railway.ts
       pnpm run ci

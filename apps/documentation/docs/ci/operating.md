@@ -39,6 +39,8 @@ After a merge, inspect the `set-self` log and the resulting configuration with `
 
 ## Recovery
 
+If `apply-iac` fails, check production before you retry. Railway may have applied changes before verification failed. Follow the [Railway recovery steps](https://github.com/BudgetBuddyDE/BudgetBuddyDE/blob/main/ci/README.md#other-jobs).
+
 If Concourse rejects the configuration, the previous pipeline stays active. The failed revision cannot reach `build` or `apply-iac`. Inspect the `set-self` log, correct the files, validate and merge the fix to `main`. The next detected revision retries the update.
 
 If an accepted configuration disables self-updates, restore the working configuration on `main` and repeat the one-time setup against the same pipeline. Check the branch, trigger and pause state before resuming scheduling.
