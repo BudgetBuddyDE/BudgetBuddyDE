@@ -80,7 +80,7 @@ VALUES
    ARRAY['mcp:tools','mcp:read','offline_access'], 'none',
    ARRAY['authorization_code','refresh_token'], ARRAY['code'], true, false, now(), now());
 INSERT INTO budgetbuddy_auth.oauth_client_resource (id, client_id, resource_id)
-VALUES (gen_random_uuid(), 'example-client', 'https://mcp.budget-buddy.de/mcp');
+VALUES (gen_random_uuid(), 'example-client', 'https://prod.mcp.budget-buddy.de/mcp');
 COMMIT;
 ```
 

@@ -42,7 +42,7 @@ A runnable example is included in the repository: [`examples/api-key-client`](ht
 
 ## Use with MCP
 
-Connect to `https://mcp.budget-buddy.de/mcp` for the hosted service or your instance's MCP URL. For a local instance, use `http://localhost:8070/mcp`.
+Connect to `https://prod.mcp.budget-buddy.de/mcp` for the hosted service or your instance's MCP URL. For a local instance, use `http://localhost:8070/mcp`.
 
 A valid API key or OAuth token is required for every request, including initialization. Browser cookies alone do not grant access. All 28 tools cover categories, payment methods, transactions, recurring payments, budgets, and attachments.
 
@@ -68,7 +68,7 @@ Example configuration for an MCP client that supports command-based servers. Rep
   "mcpServers": {
     "budgetbuddy": {
       "command": "npx",
-      "args": ["-y", "mcp-remote", "https://mcp.budget-buddy.de/mcp", "--header", "x-api-key:bb-your-api-key"]
+      "args": ["-y", "mcp-remote", "https://prod.mcp.budget-buddy.de/mcp", "--header", "x-api-key:bb-your-api-key"]
     }
   }
 }

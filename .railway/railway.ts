@@ -49,8 +49,8 @@ function workspace(name: 'backend' | 'mcp' | 'webapp') {
   };
 }
 
-export default defineRailway(ctx => {
-  const mcpUrl = 'https://mcp.budget-buddy.de/mcp';
+export default defineRailway(() => {
+  const mcpUrl = 'https://prod.mcp.budget-buddy.de/mcp';
   // Match the deployed images and data directories instead of using SDK defaults.
   const pg = {
     image: 'ghcr.io/railwayapp-templates/postgres-ssl:17',
@@ -190,7 +190,7 @@ export default defineRailway(ctx => {
     },
     domains: ['app.budget-buddy.de'],
     networking: {privateNetworkEndpoint: 'n-webapp'},
-    tracing: {autoInstrumentation: true},
+    tracing: {enabled: true, autoInstrumentation: true},
     env: {
       NEXT_OTEL_VERBOSE: preserve(),
       NEXT_PUBLIC_AUTH_SERVICE_HOST: preserve(),
@@ -217,7 +217,6 @@ export default defineRailway(ctx => {
   const MCP = service('MCP', {
     source: BudgetBuddyDE,
     ...workspace('mcp'),
-    // Register mcp.budget-buddy.de in Railway on port 8070 before declaring the domain binding.
     tracing: {enabled: true, autoInstrumentation: true},
     env: {
       NODE_ENV: 'production',
@@ -225,6 +224,7 @@ export default defineRailway(ctx => {
       MCP_PUBLIC_URL: mcpUrl,
       MCP_SERVICE_SECRET: ref(Backend, 'MCP_SERVICE_SECRET'),
       BACKEND_SERVICE_HOST: 'https://prod.backend.budget-buddy.de',
+      LOG_LEVEL: preserve(),
       OTEL_EXPORTER_OTLP_ENDPOINT: preserve(),
       OTEL_EXPORTER_OTLP_HEADERS: preserve(),
       OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: preserve(),

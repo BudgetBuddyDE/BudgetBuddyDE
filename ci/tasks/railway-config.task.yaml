@@ -40,12 +40,5 @@ run:
       test "$(pnpm --version)" = "$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '')")"
       vp install --frozen-lockfile
 
-      railway() {
-        pnpm dlx @railway/cli@5.91.2 "$@"
-      }
-      railway --version
-
       export RAILWAY_TOKEN="$railway_token"
-
-      railway config plan --out /tmp/railway-plan.json
-      railway config apply --plan /tmp/railway-plan.json --yes
+      exec node ci/railway-iac.mjs
