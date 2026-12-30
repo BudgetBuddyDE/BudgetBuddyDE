@@ -10,7 +10,7 @@ The current definitions live directly in `ci/`, with reusable tasks in `ci/tasks
 ## What Concourse does
 
 - Updates the pipeline from `main` before validating, testing, and building all pnpm workspaces.
-- Applies Railway infrastructure changes after a successful build.
+- Applies safe Railway changes after a successful build. Destructive changes require manual approval.
 - Runs the same verification for GitHub pull requests and reports their status.
 - Reports main build statuses to GitHub through Cogito.
 - Updates development dependencies weekly or manually, validates changes, and pushes successful updates to `main`.

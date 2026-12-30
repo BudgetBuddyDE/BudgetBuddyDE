@@ -31,19 +31,22 @@ See the [operations guide](../apps/documentation/docs/ci/operating.md).
 
 ## Other jobs
 
-After a successful `build` on the configured branch, `apply-iac` runs the pinned
-Railway CLI through `pnpm dlx`. Only this job receives the production Railway
-token. The job checks the saved plan before applying it. It rejects destructive
-changes, including deletions and replacements, and rejects unsupported plan
-formats or operations. It skips an empty plan. Otherwise, it applies only the
-checked artifact and requires a fresh, empty verification plan.
+After `build` passes, private `apply-iac` skips empty plans and automatically
+applies safe plans. For known destructive or mixed plans, it succeeds without
+applying any changes. It logs a sanitized summary and publishes a fingerprint
+as the `railway-plan` resource version. The fingerprint expires after 30 minutes.
 
-CI reports phases, counts, and known service and operation names. For a failed
-job, check the live environment before retrying: apply may have changed it before
-verification failed. Run a read-only plan from the same Git revision with
-authorized Railway access to diagnose the failure. Keep the output private.
-Reconcile unexpected changes in Git. Review intentional destructive changes
-separately; CI does not bypass the guard.
+Manually triggering `apply-iac-destructive` in the Concourse UI is the approval.
+No new credential is required. Follow the
+[approval procedure](../apps/documentation/docs/ci/operating.md#approve-destructive-railway-changes):
+pin the reviewed `railway-plan` version before triggering and unpin it after the run.
+Otherwise, Concourse can select a newer plan when it schedules the build.
+
+Both jobs share the production Railway token and `serial_groups: [release]`.
+Both reject unknown operations and unsupported plan formats. Neither retains
+raw plans. Each apply requires a fresh, empty verification plan. If verification
+fails, check production before retrying. Run a private, read-only plan from the
+same Git revision and reconcile unexpected changes in Git.
 
 Dependency updates run weekly, validate before committing, and push using the
 `repository` resource. The Git identity needs permission to push

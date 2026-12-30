@@ -6,6 +6,8 @@ groups:
     jobs:
       - set-self
       - build
+      - apply-iac
+      - apply-iac-destructive
   - name: pull-request
     jobs:
       - pr-checks
@@ -30,6 +32,11 @@ resource_types:
       repository: pix4d/cogito
       tag: '0.17.3'
 resources:
+  # Store only the plan fingerprint in Concourse's version history.
+  - name: railway-plan
+    type: mock
+    check_every: never
+    source: {no_initial_version: true}
   - name: repository
     type: git
     icon: git
@@ -128,6 +135,26 @@ jobs:
         file: repository/ci/tasks/railway-config.task.yaml
         params:
           ACTION: apply
+          RAILWAY_TOKEN: ((railway.bb-prod))
+      - put: railway-plan
+        inputs: [plan-review]
+        params: {file: plan-review/version}
+        no_get: true
+  - name: apply-iac-destructive
+    public: false
+    serial_groups: [release]
+    plan:
+      - get: repository
+        trigger: false
+        passed: [apply-iac]
+      - get: railway-plan
+        trigger: false
+        passed: [apply-iac]
+      - task: apply-iac-destructive
+        file: repository/ci/tasks/railway-config.task.yaml
+        params:
+          ACTION: apply
+          IAC_MODE: destructive
           RAILWAY_TOKEN: ((railway.bb-prod))
   - name: pr-checks
     public: true

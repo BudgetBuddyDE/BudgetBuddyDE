@@ -10,11 +10,17 @@ image_resource:
 
 inputs:
   - name: repository
+  - name: railway-plan
+    optional: true
+
+outputs:
+  - name: plan-review
 
 params:
   CI: 'true'
   FORCE_COLOR: 1
   ACTION: ''
+  IAC_MODE: safe
   RAILWAY_TOKEN: ''
 
 run:
@@ -33,6 +39,7 @@ run:
       : "${RAILWAY_TOKEN:?RAILWAY_TOKEN has not been set}"
       railway_token=$RAILWAY_TOKEN
       unset RAILWAY_TOKEN
+      revision=$(git rev-parse HEAD)
       vp --version
       node --version
       pnpm --version
@@ -41,4 +48,5 @@ run:
       vp install --frozen-lockfile
 
       export RAILWAY_TOKEN="$railway_token"
+      export IAC_REVISION="$revision"
       exec node ci/railway-iac.mjs
