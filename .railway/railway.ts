@@ -124,7 +124,6 @@ export default defineRailway(() => {
     deploy: {limitOverride: {containers: {cpu: 0.5, memoryBytes: 500000000}}},
     domains: [{domain: 'docs.budget-buddy.de', port: 80}],
     networking: {privateNetworkEndpoint: 'budgetbuddyde-3063021f'},
-    tracing: {autoInstrumentation: true},
     cdn: {enabled: true},
   });
   // The existing Railway service name includes a trailing space.
@@ -139,7 +138,6 @@ export default defineRailway(() => {
     },
     domains: [{domain: 'budget-buddy.de', port: 80}],
     networking: {privateNetworkEndpoint: 'budgetbuddyde'},
-    tracing: {autoInstrumentation: true},
     cdn: {enabled: true},
   });
   const Backend = service('Backend', {
@@ -147,7 +145,7 @@ export default defineRailway(() => {
     ...workspace('backend'),
     domains: ['prod.backend.budget-buddy.de'],
     networking: {privateNetworkEndpoint: 'n-backend'},
-    tracing: {enabled: true, autoInstrumentation: true},
+    tracing: {enabled: true},
     env: {
       MCP_PUBLIC_URL: mcpUrl,
       MCP_SERVICE_SECRET: {generator: '${{secret(64)}}', isSealed: true},
@@ -190,7 +188,7 @@ export default defineRailway(() => {
     },
     domains: ['app.budget-buddy.de'],
     networking: {privateNetworkEndpoint: 'n-webapp'},
-    tracing: {enabled: true, autoInstrumentation: true},
+    tracing: {enabled: true},
     env: {
       NEXT_OTEL_VERBOSE: preserve(),
       NEXT_PUBLIC_AUTH_SERVICE_HOST: preserve(),
@@ -217,7 +215,7 @@ export default defineRailway(() => {
   const MCP = service('MCP', {
     source: BudgetBuddyDE,
     ...workspace('mcp'),
-    tracing: {enabled: true, autoInstrumentation: true},
+    tracing: {enabled: true},
     env: {
       NODE_ENV: 'production',
       PORT: '8070',
