@@ -15,7 +15,6 @@ const services = new Set([
   'Postgres',
   'Postgres (Test)',
   'Cache',
-  'Drizzle Gateway',
 ]);
 const actions = new Set([...safeKinds, 'variable.delete', 'resource.delete', 'resource.replace', 'domain.delete']);
 
