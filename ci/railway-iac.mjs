@@ -1,5 +1,6 @@
 import {spawnSync} from 'node:child_process';
-import {closeSync, mkdtempSync, openSync, readFileSync, rmSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
@@ -73,13 +74,44 @@ export function inspect(plan) {
     return {error: 'Invalid or unsupported Railway pinned plan.'};
   }
 
-  const blocked = set.changes.filter(destructive);
-  if (plan.destructive || blocked.length) {
-    return {error: `Blocked destructive Railway plan. ${describe(blocked.length ? blocked : set.changes)}`};
-  }
-  const unknown = set.changes.filter(change => change.severity !== 'safe' || !safeKinds.has(change.kind)).length;
+  const unknown = set.changes.filter(
+    change => !actions.has(change.kind) || !['safe', 'destructive', 'replacement'].includes(change.severity),
+  ).length;
   if (unknown) return {error: `Blocked Railway plan with ${unknown} unsupported changes.`};
-  return {count: set.changes.length, description: describe(set.changes)};
+  if (plan.destructive && !set.changes.length) return {error: 'Inconsistent destructive Railway plan.'};
+  return {
+    count: set.changes.length,
+    description: describe(set.changes),
+    destructive: plan.destructive || set.changes.some(destructive),
+  };
+}
+
+// Concourse pairs this version with the repository from the same successful build.
+function fingerprint(plan, revision, issued) {
+  const {environmentId, configEtag, sourceTree, changeSetHash, changeSet, destructive} = plan;
+  const data = [
+    issued,
+    revision,
+    target,
+    version,
+    environmentId,
+    configEtag,
+    sourceTree,
+    changeSetHash,
+    changeSet.changes,
+    destructive,
+  ];
+  return `${issued}:${createHash('sha256').update(JSON.stringify(data)).digest('hex')}`;
+}
+
+export function approved(plan, revision, approval, now) {
+  const issued = Number(approval.split(':')[0]);
+  return (
+    Number.isSafeInteger(issued) &&
+    issued <= now &&
+    now - issued < 30 * 60_000 &&
+    approval === fingerprint(plan, revision, issued)
+  );
 }
 
 function readJson(path) {
@@ -102,6 +134,12 @@ function railway(args, output) {
 }
 
 function run() {
+  const {IAC_MODE: mode = 'safe', IAC_REVISION: revision} = process.env;
+  if (!['safe', 'destructive'].includes(mode)) return 'Invalid Railway IaC mode.';
+  const manual = mode === 'destructive';
+  const review = '../plan-review/version';
+  const approval = manual ? readFileSync('../railway-plan/version', 'utf8').trim() : '';
+  if (manual && !/^\d{13}:[a-f0-9]{64}$/.test(approval)) return 'No destructive plan to approve.';
   const dir = mkdtempSync(join(tmpdir(), 'railway-iac-'));
   try {
     const planPath = join(dir, 'plan.json');
@@ -111,15 +149,34 @@ function run() {
 
     console.log(`Planning Railway changes with CLI ${version}.`);
     if (plan(planPath) !== 0) return 'Railway planning failed. Check CLI setup, access, and the target environment.';
-    const before = inspect(readJson(planPath));
+    const artifact = readJson(planPath);
+    const before = inspect(artifact);
     if (before.error) return before.error;
+    if (!manual && !before.destructive) writeFileSync(review, `skip-${revision}`);
+    if (manual && !before.destructive) return 'Manual apply requires a destructive plan.';
+    if (before.destructive) {
+      if (!/^[a-f0-9]{40}$/.test(revision)) return 'Missing or invalid Git revision.';
+      const now = Date.now();
+      if (!manual) {
+        console.log(`Blocked destructive Railway apply (${before.count} changes). ${before.description}`);
+        console.log(`Review ${revision} before triggering apply-iac-destructive.`);
+        const value = fingerprint(artifact, revision, now);
+        writeFileSync(review, value);
+        console.log(`Pin railway-plan to this version before triggering (30 minutes): ${value}`);
+        return;
+      }
+      if (!approved(artifact, revision, approval, now)) {
+        return 'Missing, expired or mismatched Railway approval. Review a new plan.';
+      }
+    }
     if (before.count === 0) {
       console.log('No Railway changes. Skipping apply.');
       return;
     }
 
     console.log(`Applying pinned Railway plan (${before.count} changes).`);
-    if (railway(['apply', ...target, '--plan', planPath, '--yes', '--json'], resultPath) !== 0) {
+    const confirmation = manual ? ['--confirm-destructive'] : [];
+    if (railway(['apply', ...target, '--plan', planPath, '--yes', ...confirmation, '--json'], resultPath) !== 0) {
       return 'Railway apply command failed. Inspect the live environment before retrying.';
     }
     const result = readJson(resultPath);

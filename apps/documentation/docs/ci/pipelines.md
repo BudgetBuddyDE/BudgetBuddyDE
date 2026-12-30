@@ -10,7 +10,10 @@ icon: GitBranch
 
 1. `set-self` runs serially when `repository` detects a new revision of `main`, including direct pushes and dependency updates. It reads `ci/pipeline.yaml` and `ci/vars.yaml` from that revision and updates the running pipeline with `set_pipeline: self`. It writes nothing to Git. Concourse can skip intermediate revisions when commits arrive close together.
 2. `build` requires `passed: [set-self]` for its `repository` version. It runs `build.task.yaml` to install dependencies with the frozen lockfile, type-check `.railway/railway.ts` without a Railway token, and run `pnpm run ci` across the workspace. Cogito reports the commit status to GitHub.
-3. `apply-iac` requires `passed: [build]`. Only this job receives the production Railway token. It skips empty plans and blocks destructive changes for manual review. For permitted changes, it applies the saved plan and checks production again. If differences remain, the job fails. Check the latest plan before you retry because Railway may have already applied changes.
+3. `apply-iac` requires `passed: [build]`. It skips empty plans and automatically applies safe plans. Both cases publish a non-applicable marker as the `railway-plan` version. For known destructive or mixed plans, the job logs a sanitized summary and publishes the plan fingerprint instead. It succeeds without applying any changes.
+4. The [manual trigger in Concourse](/ci/operating#approve-destructive-railway-changes) approves `apply-iac-destructive`. Both `repository` and `railway-plan` use `passed: [apply-iac]` to select versions from the same successful build. The job regenerates the plan locally and uses `--confirm-destructive` only if the fingerprint matches and has not expired.
+
+Both Railway jobs are private and share the production token and `serial_groups: [release]`. Unknown operations fail both jobs. After each apply, a fresh plan must be empty. Neither job retains raw plans.
 
 The following jobs keep their own triggers and run independently of `set-self`.
 

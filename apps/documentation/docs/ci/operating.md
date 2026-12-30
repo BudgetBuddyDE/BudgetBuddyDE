@@ -37,9 +37,23 @@ Validate changes locally with the strict command above before merging. Keep `rep
 
 After a merge, inspect the `set-self` log and the resulting configuration with `get-pipeline`. Check that the expected YAML and static variable changes took effect. Compare the `repository` revision across `set-self`, `build` and `apply-iac`. With no further pushes, the update should not retrigger itself.
 
+## Approve destructive Railway changes
+
+**Manually triggering `apply-iac-destructive` in the Concourse UI is the approval.** Keep `railway.bb-prod` unchanged. No new credential is required. Configure team permissions so only authorized operators can trigger or rerun builds and pin or unpin resource versions.
+
+By default, Concourse selects the latest successful inputs when it schedules a manual build. Pin the reviewed version to prevent a newer plan from replacing it before scheduling.
+
+1. Check the summary and commit of the latest successful `apply-iac` build. Privately review the full read-only Railway plan for that commit, project and environment. Do not retain or share the raw plan.
+2. Confirm all changes are intentional and verify current backups.
+3. In the Concourse UI, open `railway-plan` and pin the fingerprint version from the reviewed build.
+4. Manually trigger `apply-iac-destructive`. Check that the verification plan is empty.
+5. Unpin `railway-plan` after the run, even on failure or cancellation.
+
+The fingerprint expires after 30 minutes. A rerun can repeat an unchanged plan within that window. If the fingerprint expires or the regenerated plan differs, obtain a fresh `apply-iac` build and repeat the review.
+
 ## Recovery
 
-If `apply-iac` fails, check production before you retry. Railway may have applied changes before verification failed. Follow the [Railway recovery steps](https://github.com/BudgetBuddyDE/BudgetBuddyDE/blob/main/ci/README.md#other-jobs).
+If either Railway job fails, check production before you retry. Railway may have applied changes before verification failed. Follow the [Railway recovery steps](https://github.com/BudgetBuddyDE/BudgetBuddyDE/blob/main/ci/README.md#other-jobs).
 
 If Concourse rejects the configuration, the previous pipeline stays active. The failed revision cannot reach `build` or `apply-iac`. Inspect the `set-self` log, correct the files, validate and merge the fix to `main`. The next detected revision retries the update.
 

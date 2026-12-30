@@ -21,7 +21,7 @@ A dotted reference selects a field: `((github.private_key))` reads `private_key`
 | `s3-db-backup.bucket`, `region`, `access_key_id`, `access_key_secret` | Database backup uploads                                                            |
 | `database.test-database-url`                                          | Test migrations                                                                    |
 | `database.prod-database-url`                                          | Production migrations and backups                                                  |
-| `railway.bb-prod`                                                     | `apply-iac` Railway plan and apply only                                            |
+| `railway.bb-prod`                                                     | Production token for `apply-iac` and `apply-iac-destructive`                       |
 
 The project pipeline does not use `s3-versions`, `npm_token`, Docker registry credentials, or Discord notifications. Existing credentials/data for historical release pipelines are not deleted by changing the repository.
 
@@ -30,6 +30,7 @@ The project pipeline does not use `s3-versions`, `npm_token`, Docker registry cr
 | Resource type    | Purpose                                                                             |
 | ---------------- | ----------------------------------------------------------------------------------- |
 | `git`            | Main checkouts, dependency-update pushes, and migration-filtered database checkouts |
+| `mock`           | Built-in Concourse resource for `railway-plan` versions                             |
 | `registry-image` | Pinned Vite+ 1.3.0 task images and PostgreSQL 17 backup image                       |
 | `github-pr`      | PR discovery and statuses through `cfcommunity/github-pr-resource:0.26.0`           |
 | `cogito`         | GitHub commit statuses through `pix4d/cogito`                                       |
@@ -44,6 +45,7 @@ The project pipeline does not use `s3-versions`, `npm_token`, Docker registry cr
 flowchart TD
   main["GitHub: push to main"] --> update["set-self"] --> validation["build"]
   validation --> iac["apply-iac"]
+  iac -->|Manual trigger approves plan| destructive["apply-iac-destructive"]
   validation --> commitStatus["GitHub commit status via Cogito"]
   pr["GitHub: PR created or updated"] --> prValidation["pr-checks"]
   prValidation --> merge["auto-merge-dependabot"]
