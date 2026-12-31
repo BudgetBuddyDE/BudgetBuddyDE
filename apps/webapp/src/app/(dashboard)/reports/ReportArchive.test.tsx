@@ -94,6 +94,23 @@ describe('report archive', () => {
     expect(await screen.findByRole('button', {name: 'Enable reports'})).toBeVisible();
     expect(screen.queryByText('Version 1')).toBeNull();
   });
+  it('reuses the mail request ID when the main button is pressed after losing a response', async () => {
+    mocks.create
+      .mockResolvedValueOnce([null, new Error('lost response')])
+      .mockResolvedValueOnce([
+        {data: {status: 'ready', id: 'job', periodKey: '2025-03', reportId: row.id, mailStatus: 'sent'}},
+        null,
+      ]);
+    view();
+    fireEvent.click(await screen.findByRole('checkbox'));
+    const button = screen.getByRole('button', {name: 'Create report'});
+    fireEvent.click(button);
+    await screen.findByText('Could not submit the request.');
+    fireEvent.click(button);
+    expect(await screen.findByText(/Email sent/)).toBeVisible();
+    expect(mocks.create).toHaveBeenCalledTimes(2);
+    expect(mocks.create.mock.calls[1][0]).toEqual(mocks.create.mock.calls[0][0]);
+  });
   it('sends an explicit one-time request and reports reuse', async () => {
     mocks.create.mockResolvedValueOnce([
       {data: {status: 'ready', id: 'job', periodKey: '2025-03', reused: true, reportId: 'one', mailStatus: 'sent'}},

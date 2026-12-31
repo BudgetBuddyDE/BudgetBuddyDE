@@ -2,8 +2,8 @@ import {createHash} from 'node:crypto';
 import type {TReportRequest} from '@budgetbuddyde/api/reports';
 import {user} from '@budgetbuddyde/db/auth';
 import {preferences, reportJobs as jobs, reportVersions as versions} from '@budgetbuddyde/db/backend';
-import {and, asc, count, desc, eq, gte, inArray, isNotNull, lt, lte} from 'drizzle-orm';
-import {ensureReport} from './archive';
+import {and, asc, count, desc, eq, gte, inArray, isNotNull, lt, lte, sql} from 'drizzle-orm';
+import {ArchiveBusy, ensureReport, resumeReport} from './archive';
 import {loadReportDatasets} from './dataset';
 import {buildReportEmailContent} from './email';
 import {currentMonth, selectedMonthPeriod} from './period';
@@ -20,7 +20,7 @@ const jobFields = {
   id: jobs.id,
   periodKey: jobs.periodKey,
   status: jobs.status,
-  reportId: jobs.reportId,
+  reportId: sql<string | null>`case when ${jobs.status} = 'ready' then ${jobs.reportId} end`.as('report_id'),
   reused: jobs.reused,
   mailStatus: jobs.mailStatus,
   errorCode: jobs.errorCode,
@@ -153,15 +153,34 @@ async function processJob(job: Job) {
   try {
     const profile = await account(ownerId);
     if (!profile) throw new ReportError('DISABLED');
-    const dataAt = new Date();
-    const period = selectedMonthPeriod(job.periodKey, profile.timeZone);
-    const batch = await loadReportDatasets([{...profile, period}], config.reports);
-    const dataset = batch.datasets.get(ownerId);
-    if (!dataset) throw new ReportError(batch.failures.get(ownerId) ?? 'WORKBOOK_GENERATION_FAILED');
-    const {version, reused} = await ensureReport(ownerId, dataset, 'manual', dataAt);
+    let version = job.reportId ? await resumeReport(ownerId, job.reportId) : undefined;
+    let reused = job.reused;
+    if (!version) {
+      const dataAt = new Date();
+      const period = selectedMonthPeriod(job.periodKey, profile.timeZone);
+      const batch = await loadReportDatasets([{...profile, period}], config.reports);
+      const dataset = batch.datasets.get(ownerId);
+      if (!dataset) throw new ReportError(batch.failures.get(ownerId) ?? 'WORKBOOK_GENERATION_FAILED');
+      const result = await ensureReport(ownerId, dataset, 'manual', dataAt, async (reportId, existing) => {
+        const [bound] = await db
+          .update(jobs)
+          .set({reportId, reused: existing})
+          .where(owned(job))
+          .returning({id: jobs.id});
+        if (!bound) throw new ArchiveBusy();
+      });
+      version = result.version;
+      reused = result.reused;
+    }
     const [saved] = await db
       .update(jobs)
-      .set({status: 'ready', reportId: version.id, reused, mailStatus: job.sendEmail ? 'sending' : null})
+      .set({
+        status: 'ready',
+        reportId: version.id,
+        reused,
+        mailStatus: job.sendEmail ? 'sending' : null,
+        availableAt: new Date(Date.now() + config.reports.leaseTimeoutMinutes * 60000),
+      })
       .where(owned(job))
       .returning({id: jobs.id});
     if (!saved || !job.sendEmail) return;
@@ -172,7 +191,17 @@ async function processJob(job: Job) {
       const attachment = await readWorkbook(version.objectKey);
       const recipient = await account(ownerId);
       if (recipient?.verified && digest(recipient.email) === job.addressHash) {
-        const content = buildReportEmailContent(dataset, config.mcp.webOrigin + '/settings/reports', '');
+        const period = selectedMonthPeriod(version.periodKey, version.timeZone);
+        const content = buildReportEmailContent(
+          {
+            language: version.language,
+            periodKey: version.periodKey,
+            periodStart: period.startDate,
+            periodEnd: period.endDate,
+          },
+          config.mcp.webOrigin + '/settings/reports',
+          '',
+        );
         mailStatus = 'unknown';
         const [result, error] = await resendManager.sendReportEmail(
           recipient.email,
@@ -200,6 +229,14 @@ async function processJob(job: Job) {
       .set({mailStatus, messageId})
       .where(and(eq(jobs.id, job.id), eq(jobs.ownerId, ownerId), eq(jobs.mailStatus, 'sending')));
   } catch (error) {
+    // Waiting on another worker is not a failed generation. Preserve the attempt counter as a fencing token.
+    if (error instanceof ArchiveBusy) {
+      await db
+        .update(jobs)
+        .set({status: 'queued', availableAt: new Date(Date.now() + 5000)})
+        .where(owned(job));
+      return;
+    }
     const retry = !(error instanceof ReportError) && job.attempts < 3;
     await db
       .update(jobs)

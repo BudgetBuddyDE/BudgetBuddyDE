@@ -386,7 +386,43 @@ describe.skipIf(!connectionString)('monthly report delivery against PostgreSQL',
         const uploaded = await readWorkbook(version.objectKey);
         await expire();
         expect((await listArchive(ownerId)).versions).toHaveLength(1);
-        expect((await ensureReport(ownerId, dataset, 'manual', retryAt)).version.dataAt).toEqual(now);
+        // A waiter must not fail after three claims or switch to the current EUR dataset.
+        const waiting = await submitReport(ownerId, {...request, requestId: randomUUID(), sendEmail: true});
+        await database
+          .update(backend.reportVersions)
+          .set({leaseUntil: new Date(Date.now() + 60000)})
+          .where(eq(backend.reportVersions.id, version.id));
+        await database
+          .update(backend.reportJobs)
+          .set({reportId: version.id, attempts: 3, reused: true})
+          .where(eq(backend.reportJobs.id, waiting));
+        await runReportQueue();
+        expect(await findJob(ownerId, waiting)).toMatchObject({status: 'queued', reportId: null});
+        const scheduled = ensureReport(ownerId, dataset, 'automatic', retryAt);
+        const [joined] = await Promise.all([
+          scheduled,
+          new Promise<void>(resolve => setTimeout(resolve, 3100)).then(() =>
+            database
+              .update(backend.reportVersions)
+              .set({version: 2, bytes: uploaded.length, leaseUntil: null, createdAt: now})
+              .where(eq(backend.reportVersions.id, version.id)),
+          ),
+        ]);
+        expect(joined).toMatchObject({reused: true, version: {id: version.id}});
+        await expire();
+        await database
+          .update(backend.reportJobs)
+          .set({availableAt: new Date(0)})
+          .where(eq(backend.reportJobs.id, waiting));
+        send.mockResolvedValueOnce([{id: 'recovered'}, null]);
+        await runReportQueue();
+        expect(await findJob(ownerId, waiting)).toMatchObject({
+          status: 'ready',
+          reportId: version.id,
+          mailStatus: 'sent',
+        });
+        expect(send.mock.calls.at(-1)?.[1].attachment).toEqual(uploaded);
+        expect((await listArchive(ownerId)).versions[0].dataAt).toEqual(now);
         expect(await readWorkbook(version.objectKey)).toEqual(uploaded);
         await expire();
         await removeWorkbook(version.objectKey);

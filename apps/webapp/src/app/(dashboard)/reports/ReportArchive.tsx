@@ -141,7 +141,9 @@ function ArchiveView({current, verified}: {current: string; verified: boolean}) 
   const [retry, setRetry] = React.useState<TReportRequest>();
   const periodKey = year + '-' + month;
   const before = pages.at(-1);
-  const latest = job ?? archive?.jobs.find(active) ?? archive?.jobs[0];
+  const listed = archive?.jobs.find(entry => entry.id === job?.id);
+  const latest =
+    job && active(job) && listed && !active(listed) ? listed : (job ?? archive?.jobs.find(active) ?? archive?.jobs[0]);
   const polling = archive?.jobs.some(active) || !!(latest && active(latest));
   const load = React.useCallback(() => {
     void dispatch(loadArchive(before));
@@ -156,7 +158,7 @@ function ArchiveView({current, verified}: {current: string; verified: boolean}) 
     if (!polling || failed) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
-      if (job && active(job)) {
+      if (job && active(job) && latest && active(latest)) {
         const [response, error] = await apiClient.backend.reports.job(job.id);
         if (cancelled) return;
         if (!error) setJob(response.data);
@@ -167,7 +169,17 @@ function ArchiveView({current, verified}: {current: string; verified: boolean}) 
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [archive, job, polling, failed, load]);
+  }, [archive, job, latest, polling, failed, load]);
+
+  function submit() {
+    const sendEmail = send && verified;
+    // A lost response can mean the server already queued the email.
+    const input =
+      retry && retry.periodKey === periodKey && retry.sendEmail === sendEmail
+        ? retry
+        : {periodKey, sendEmail, requestId: crypto.randomUUID()};
+    void create(input);
+  }
 
   async function create(input: TReportRequest) {
     if (busy) return;
@@ -234,11 +246,7 @@ function ArchiveView({current, verified}: {current: string; verified: boolean}) 
               onChange={event => setYear(event.target.value)}
               slotProps={{htmlInput: {min: 1, max: Number(current.slice(0, 4))}}}
             />
-            <Button
-              variant="contained"
-              disabled={invalid || busy || Boolean(pending)}
-              onClick={() => void create({periodKey, sendEmail: send && verified, requestId: crypto.randomUUID()})}
-            >
+            <Button variant="contained" disabled={invalid || busy || Boolean(pending)} onClick={submit}>
               {busy ? t('busy') : t('create')}
             </Button>
           </Stack>
@@ -265,7 +273,7 @@ function ArchiveView({current, verified}: {current: string; verified: boolean}) 
           )}
         </Stack>
       </Paper>
-      {retry && (
+      {retry && retry.periodKey === periodKey && retry.sendEmail === (send && verified) && (
         <Alert
           severity="error"
           action={
