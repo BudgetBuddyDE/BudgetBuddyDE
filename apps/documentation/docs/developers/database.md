@@ -1,106 +1,112 @@
 ---
 title: Database
-description: Drizzle schema, ownership model, and migrations.
+description: Drizzle schema, owner scope, and migrations.
 icon: Database
 ---
 
-`packages/db` owns the PostgreSQL schema. Import through the package boundaries: `@budgetbuddyde/db/backend` for domain tables and `@budgetbuddyde/db/auth` for Better Auth tables.
+`packages/db` owns the PostgreSQL schema. Import domain tables through `@budgetbuddyde/db/backend`. Import Better Auth tables through `@budgetbuddyde/db/auth`.
 
 ## Schema layout
 
-- `src/auth` - Better Auth tables (users, sessions, accounts, verification, API keys), generated from the Better Auth configuration.
-- `src/backend` - domain tables in a dedicated PostgreSQL schema `budgetbuddy_backend`, plus enums, relations, and views.
-- Backend endpoints read from views where aggregate reads are cheaper; views live alongside the tables in `src/backend`.
+- `src/auth` - Better Auth tables in the `budgetbuddy_auth` schema: users, sessions, accounts, verification, API keys, and OAuth tables.
+- `src/backend` - domain tables in the `budgetbuddy_backend` schema, plus enums, relations, and views.
+- Backend endpoints read from views where aggregate reads are cheaper. The views live beside the tables in `src/backend`.
 
 ## Domain tables
 
 | Table                         | Purpose                              | Notable columns                                                                                                                                     |
 | ----------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `preference`                  | Per-user application preferences     | `onboarding_completed`, `language` (`en_US` locale), `time_zone`, `currency`                                                                        |
+| `preference`                  | Per-user application preferences     | `owner_id` (primary key), `onboarding_completed`, `language`, `time_zone`, `currency`                                                               |
 | `payment_method`              | Payment methods                      | `name`, `provider`, `address`, `owner_id`                                                                                                           |
 | `category`                    | Categories                           | `name`, `description`, `owner_id`                                                                                                                   |
 | `transaction`                 | Income and expenses                  | `category_id`, `payment_method_id`, `processed_at`, `receiver`, `transfer_amount` (positive income, negative expense)                               |
 | `recurring_payment`           | Scheduled payments                   | `execution_plan` (`daily`, `weekly`, `biweekly`, `monthly`, `quarterly`, `yearly`), `starts_on`, `paused`                                           |
 | `recurring_payment_execution` | Internal automatic execution records | `owner_id`, `recurring_payment_id`, `scheduled_for`, `content_hash` (composite primary key), `executed_at`, nullable `transaction_id` and `content` |
 | `budget`                      | Monthly goals                        | `type` (`i` income, `e` expense), `name`, `budget` (amount)                                                                                         |
-| `budget_category`             | Budget ↔ category link               | Composite primary key                                                                                                                               |
-| `attachment`                  | Attachment metadata                  | `file_name`, `file_extension`, `content_type`, `location` (unique, S3 key); IDs are UUIDv7                                                          |
-| `transaction_attachment`      | Transaction ↔ attachment link        | Composite primary key                                                                                                                               |
+| `budget_category`             | Budget to category link              | Composite primary key                                                                                                                               |
+| `attachment`                  | Attachment metadata                  | `file_name`, `file_extension`, `content_type`, `location` (unique, S3 key). IDs are UUIDv7.                                                         |
+| `transaction_attachment`      | Transaction to attachment link       | Composite primary key                                                                                                                               |
 
-## Ownership and deletion
+## Owner scope and deletion
 
-Domain entities, including execution records, carry `owner_id` referencing the Better Auth `user` table; join tables derive ownership from their linked entities. The backend scopes domain reads and writes to the authenticated user.
+Domain entities, including execution records, carry `owner_id` referencing the Better Auth `user` table. Join tables derive ownership from their linked entities. The backend scopes domain reads and writes to the authenticated user.
 
 Referential actions encode the data model:
 
-| Relation                                            | On user deletion  | On parent deletion                                                                                  |
-| --------------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------- |
-| `payment_method` → user                             | cascade           | -                                                                                                   |
-| `preference` → user                                 | cascade           | -                                                                                                   |
-| `category` → user                                   | cascade           | -                                                                                                   |
-| `transaction` → category / payment_method           | cascade via those | **Deleting a category or payment method deletes its transactions**                                  |
-| `recurring_payment` → category / payment_method     | cascade via those | same as transactions                                                                                |
-| `recurring_payment_execution` → user / transaction  | cascade           | deleting a transaction sets its reference to null; deleting a schedule retains the execution record |
-| `budget_category` → budget / category               | cascade           | link rows are removed                                                                               |
-| `attachment` → user                                 | cascade           | -                                                                                                   |
-| `transaction_attachment` → transaction / attachment | cascade           | link rows are removed                                                                               |
+| Relation                                              | On user deletion  | On parent deletion                                                                                 |
+| ----------------------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------- |
+| `payment_method` to user                              | cascade           | -                                                                                                  |
+| `preference` to user                                  | cascade           | -                                                                                                  |
+| `category` to user                                    | cascade           | -                                                                                                  |
+| `transaction` to category or payment method           | cascade via those | **Deleting a category or payment method deletes its transactions**                                 |
+| `recurring_payment` to category or payment method     | cascade via those | Same as transactions                                                                               |
+| `recurring_payment_execution` to user or transaction  | cascade           | Deleting a transaction sets its reference to null. Deleting a schedule keeps the execution record. |
+| `budget_category` to budget or category               | cascade           | Link rows are removed                                                                              |
+| `attachment` to user                                  | cascade           | -                                                                                                  |
+| `transaction_attachment` to transaction or attachment | cascade           | Link rows are removed                                                                              |
 
-The integrated backend uses one PostgreSQL connection for auth and domain schemas. User deletion cascades to owned domain records, including recurring-payment execution records. Storage objects still require explicit cleanup; database cascades do not delete them.
+The backend uses one PostgreSQL connection for the auth and domain schemas. User deletion cascades to owned domain records, including recurring-payment execution records. Storage objects still need explicit cleanup. Database cascades do not delete them.
 
 ## Recurring-payment execution records
 
-`recurring_payment_execution` identifies a booked payment version by owner, recurring-payment ID, scheduled date, and SHA-256 fingerprint of its UTF-8 JSON content. Changing receiver, amount, category, payment method, or information permits an additional full booking on that date. All previously booked versions remain protected, including after reverting a change. Separate schedule IDs remain independent even when their details match.
+`recurring_payment_execution` implements [content identity](/reference/glossary). A record is unique for one owner, recurring-payment ID, scheduled date, and SHA-256 fingerprint of the payment content. Changing the receiver, amount, category, payment method, or information allows an additional full booking on that date. All previously booked versions stay protected, including after you revert a change. Separate schedule IDs remain independent, even when their details match.
 
-`executeScheduledRecurringPayment` reserves the key using `INSERT ... ON CONFLICT DO NOTHING`, creates the transaction, and links it to the execution record in one Drizzle transaction. A conflict means **skipped**, not failed. Any write failure rolls back both the reservation and the booking; only successful commits leave execution records. A concurrent contender waits for the database to resolve the unique-key conflict. No distributed job lock or Redis key is required.
+### Atomic booking
 
-New execution records store `content` as a deterministic, compact UTF-8 JSON snapshot (version, ownerId, scheduledFor, categoryId, paymentMethodId, receiver, transferAmount, information, in that order). Zod validates the snapshot. The fingerprint keeps the primary key bounded even for long information fields; an unchanged fingerprint prevents duplicate reservations. Only the matching version receives the generated transaction reference. Snapshot version/serialization changes require migration of existing fingerprints. The JSON text is directly readable; it is not encrypted.
+`executeScheduledRecurringPayment` performs one Drizzle transaction:
 
-Migration `0011_recurring_payment_content_identity` introduced Base64 snapshots and content fingerprints. Migration `0012_recurring_payment_json_content` decodes them to UTF-8 JSON and recomputes fingerprints with PostgreSQL SHA-256 in the same update. It preserves the original JSON bytes and property order rather than reserializing through JSONB. Invalid Base64 or UTF-8 aborts migration. Historical records with `content = NULL` use an empty fingerprint and block all versions of that occurrence because the original details are unknown. New writes always provide content and a fingerprint. There is no global day-only prefilter: each due payment uses the content-aware atomic executor.
+1. Reserve the execution key with `INSERT ... ON CONFLICT DO NOTHING`.
+2. Create the transaction.
+3. Link the transaction to the execution record.
 
-The transaction reference is always assigned from the new booking created for the same owner by this internal path. There is no foreign key to `recurring_payment`, so deleting a schedule does not erase its protection. Deleting a generated transaction sets `transaction_id` to null without reopening the occurrence. Records have no automatic retention cleanup and are deleted with the owner account.
+A conflict means **skipped**, not failed. A write failure rolls back both the reservation and the booking. Only successful commits leave execution records. A concurrent contender waits for the database to resolve the unique-key conflict. No distributed job lock or Redis key is required.
 
-The job still processes only today's dates in its configured timezone and uses the shared recurrence utilities. It reports created, skipped, and failed counts and invalidates transaction, budget, and insights caches only for owners with newly created bookings. Manual execution continues to create independent extra transactions. REST/MCP contracts and application-data archive formats are unchanged; only full database backups preserve the internal execution history.
+### Content snapshot
+
+New execution records store `content` as a deterministic, compact UTF-8 JSON snapshot. The properties are `version`, `ownerId`, `scheduledFor`, `categoryId`, `paymentMethodId`, `receiver`, `transferAmount`, and `information`, in that order. Zod validates the snapshot. The fingerprint keeps the primary key bounded, even for long information fields. An unchanged fingerprint prevents duplicate reservations. Only the matching version receives the generated transaction reference. Snapshot version or serialization changes require a migration of existing fingerprints. The JSON text is directly readable. It is not encrypted.
+
+Migration `0011_recurring_payment_content_identity` added `content_hash` and rewrote existing snapshots as Base64. Migration `0012_recurring_payment_json_content` decoded the Base64 snapshots to UTF-8 JSON and recomputed fingerprints with PostgreSQL SHA-256 in the same update. Both migrations preserve the original JSON bytes and property order. Invalid Base64 or UTF-8 stops the migration. Historical records with `content = NULL` use an empty fingerprint. They block all versions of that occurrence because the original details are unknown. New writes always provide content and a fingerprint. Each due payment uses the content-aware atomic executor; there is no global day-only prefilter.
+
+The transaction reference always comes from the new booking for the same owner in this internal path. There is no foreign key to `recurring_payment`, so deleting a schedule does not remove its protection. Deleting a generated transaction sets `transaction_id` to null and does not reopen the occurrence. Execution records have no automatic retention cleanup. They are deleted with the owner account.
+
+The daily job processes only today's dates in its configured timezone and uses the shared recurrence utilities. It reports created, skipped, and failed counts. It invalidates transaction, budget, and insights caches only for owners with newly created bookings. Manual execution creates independent extra transactions. REST, MCP, and application-data archive formats do not include these records. Only full database backups preserve the execution history. Old backend versions bypass this protection. Follow the coordinated [recurring-payment idempotency cutover](/self-hosting/updating#recurring-payment-idempotency-cutover) and [content-aware migration](/self-hosting/updating#content-aware-migration).
 
 ### PostgreSQL acceptance test
 
-The backend includes `src/__tests__/executeScheduledRecurringPayment.postgres.test.ts` for real concurrent connections, rollback, deletion rules, and independence of manual bookings. It migrates a dedicated database and uses uniquely identified test accounts, which are deleted after each test. Do not point it at an application database. The database name must start with `budgetbuddy_test_`; the suite is skipped unless `RECURRING_PAYMENT_TEST_DATABASE_URL` is supplied.
+The backend includes `src/__tests__/executeScheduledRecurringPayment.postgres.test.ts`. It tests real concurrent connections, rollback, deletion rules, and independence of manual bookings. It migrates a dedicated database and deletes its uniquely identified test accounts after each test. Do not point it at an application database.
 
-Run from the repository root against a separately provisioned test database:
+The database name MUST start with `budgetbuddy_test_`. The suite is skipped unless `RECURRING_PAYMENT_TEST_DATABASE_URL` is set. Run it from the repository root against a separately provisioned test database:
 
 ```bash
 RECURRING_PAYMENT_TEST_DATABASE_URL='postgres://USER:PASSWORD@localhost:5432/budgetbuddy_test_recurring' \
   pnpm exec turbo run test --filter=@budgetbuddyde/backend --force
 ```
 
-Only use a disposable database: the suite applies the repository migrations and temporarily installs a failure-injection trigger. Do not run other clients or concurrent test suites against that database. Remove the database after testing. `--force` prevents a cached test result from replacing the actual database test.
+Use only a disposable database. The suite applies the repository migrations and temporarily installs a failure-injection trigger. Do not run other clients or test suites against that database. Remove the database after testing. `--force` prevents a cached test result from replacing the database test.
 
 ## Migrations
 
 Migrations run through drizzle-kit from `packages/db`:
 
-| Script                                                   | Purpose                                                  |
-| -------------------------------------------------------- | -------------------------------------------------------- |
-| `pnpm --filter @budgetbuddyde/db run db:generate`        | Generate a migration from schema changes                 |
-| `pnpm --filter @budgetbuddyde/db run db:full-generate`   | Regenerate Better Auth tables, then generate migrations  |
-| `pnpm --filter @budgetbuddyde/db run ba:schema-generate` | Regenerate `src/auth/tables.ts` from the Better Auth CLI |
-| `pnpm --filter @budgetbuddyde/db run db:migrate`         | Apply pending migrations                                 |
-| `pnpm --filter @budgetbuddyde/db run db:studio`          | Open Drizzle Studio                                      |
+| Script                                                   | Purpose                                                   |
+| -------------------------------------------------------- | --------------------------------------------------------- |
+| `pnpm --filter @budgetbuddyde/db run db:generate`        | Generate a migration from schema changes.                 |
+| `pnpm --filter @budgetbuddyde/db run db:full-generate`   | Regenerate Better Auth tables, then generate migrations.  |
+| `pnpm --filter @budgetbuddyde/db run ba:schema-generate` | Regenerate `src/auth/tables.ts` from the Better Auth CLI. |
+| `pnpm --filter @budgetbuddyde/db run db:migrate`         | Apply pending migrations.                                 |
+| `pnpm --filter @budgetbuddyde/db run db:studio`          | Open Drizzle Studio.                                      |
 
-Run them from the workspace or from the root, for example:
+The scripts read `DATABASE_URL` from `packages/db/.env`. The development `docker-compose.yml` also runs the Drizzle Gateway on port 4983 for remote Drizzle Studio access.
 
-```bash
-pnpm --filter @budgetbuddyde/db run db:migrate
-```
-
-The scripts read `DATABASE_URL` from `packages/db/.env`. The development `docker-compose.yml` also runs the Drizzle Gateway (port 4983) for remote Drizzle Studio access.
-
-After schema changes, build the package so consumers see updated types:
+After a schema change, build the package so consumers see the updated types:
 
 ```bash
 pnpm run build-packages
 ```
 
-## Next steps
+## Related pages
 
 - [Authentication](/developers/authentication)
 - [API and MCP](/developers/api-and-mcp)
+- [User preferences](/developers/user-preferences)
+- [Updating a self-hosted instance](/self-hosting/updating)

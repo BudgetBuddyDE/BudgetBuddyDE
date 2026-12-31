@@ -83,6 +83,7 @@ vi.mock('express-zod-safe', () => ({
     mocks.validation = handler;
   },
 }));
+vi.mock('./lib/reports/jobs', () => ({startReportQueue: vi.fn(), stopReportQueue: vi.fn()}));
 vi.mock('./router', async () => {
   const {Router} = await import('express');
   const router = Router();

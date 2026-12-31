@@ -4,9 +4,11 @@ import {identify, operation, pseudonym, requestScope} from '@budgetbuddyde/logge
 import {config} from '../config';
 import {createLimiter, mapWithConcurrencySettled} from '../lib/concurrency';
 import {logger} from '../lib/logger';
+import {ensureReport} from '../lib/reports/archive';
 import {assertDatasetWithinLimits, computeContentHash, loadReportDatasets} from '../lib/reports/dataset';
 import {buildReportEmailContent} from '../lib/reports/email';
 import {getPreviousMonthPeriod, isPeriodEligible} from '../lib/reports/period';
+import {readWorkbook} from '../lib/reports/storage';
 import {
   claimDelivery,
   clearForceRedelivery,
@@ -22,7 +24,6 @@ import type {IEnabledReportUser} from '../lib/reports/store';
 import {createUnsubscribeToken} from '../lib/reports/tokens';
 import type {IReportDataset, IReportPeriod, TReportErrorCode} from '../lib/reports/types';
 import {ReportError} from '../lib/reports/types';
-import {getReportWorkbookPool} from '../lib/reports/workbookPool';
 import {resendManager} from '../lib/resend';
 
 export interface IReportJobSummary {
@@ -35,6 +36,7 @@ export interface IReportJobSummary {
 
 interface IReportUser extends IEnabledReportUser {
   period: IReportPeriod;
+  dataAt: Date;
 }
 
 interface IClaimIdentity {
@@ -187,16 +189,11 @@ async function deliverReport(
   }
 
   let workbook: Buffer;
+  let reportId: string;
   try {
-    const generatedAt = clock();
-    workbook = await workbookLimiter(() =>
-      getReportWorkbookPool().generate({
-        dataset,
-        generatedAt: generatedAt.toISOString(),
-        limits: config.reports,
-        settingsUrl: `${config.mcp.webOrigin}/settings/reports`,
-      }),
-    );
+    const {version} = await workbookLimiter(() => ensureReport(user.ownerId, dataset, 'automatic', user.dataAt));
+    reportId = version.id;
+    workbook = await readWorkbook(version.objectKey);
   } catch (error) {
     return markFailed(user, claim, errorCodeFrom(error, 'WORKBOOK_GENERATION_FAILED'), clock, started, dataset);
   }
@@ -215,7 +212,7 @@ async function deliverReport(
     return markFailed(user, claim, 'DISABLED', clock, started, dataset);
   }
 
-  if (!(await beginDispatch(user.ownerId, claim, clock()))) return 'skipped_duplicate';
+  if (!(await beginDispatch(user.ownerId, claim, clock(), reportId))) return 'skipped_duplicate';
   let sendResult: Awaited<ReturnType<typeof resendManager.sendReportEmail>>;
   try {
     sendResult = await resendManager.sendReportEmail(
@@ -292,11 +289,12 @@ async function processReports(now: Date, clock: () => Date): Promise<IReportJobS
       summary.processed += users.length;
 
       const eligible: IReportUser[] = [];
+      const dataAt = clock();
       for (const user of users) {
         if (!user.emailVerified) continue;
         try {
           const period = getPreviousMonthPeriod(now, user.timeZone);
-          if (isPeriodEligible(period, user.reportOptedInAt)) eligible.push({...user, period});
+          if (isPeriodEligible(period, user.reportOptedInAt)) eligible.push({...user, period, dataAt});
         } catch {
           summary.failed++;
           logger.error('Invalid report period', {status: 'failed', errorCode: 'INVALID_PERIOD'});

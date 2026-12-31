@@ -66,7 +66,13 @@ vi.mock('../lib/reports/dataset', () => ({
   computeContentHash: mocks.computeContentHash,
   assertDatasetWithinLimits: mocks.assertDatasetWithinLimits,
 }));
-vi.mock('../lib/reports/workbookPool', () => ({getReportWorkbookPool: () => ({generate: mocks.generate})}));
+vi.mock('../lib/reports/archive', () => ({
+  ensureReport: async (_owner: string, dataset: unknown, _source: string, at: Date) => {
+    await mocks.generate({dataset, generatedAt: at.toISOString()});
+    return {version: {id: 'version-1', objectKey: 'key'}};
+  },
+}));
+vi.mock('../lib/reports/storage', () => ({readWorkbook: async () => Buffer.from('workbook')}));
 vi.mock('../lib/resend', () => ({resendManager: {sendReportEmail: mocks.sendReportEmail}}));
 
 import {processMonthlyReports} from '../jobs/sendMonthlyReports';
@@ -507,7 +513,8 @@ describe('processMonthlyReports', () => {
     let index = 0;
     const clock = () => times[Math.min(index++, times.length - 1)];
     await processMonthlyReports(now, clock);
-    expect(mocks.reserveDelivery).toHaveBeenCalledWith(expect.objectContaining({now: times[0]}));
+    expect(mocks.generate).toHaveBeenCalledWith(expect.objectContaining({generatedAt: times[0].toISOString()}));
+    expect(mocks.reserveDelivery).toHaveBeenCalledWith(expect.objectContaining({now: times[1]}));
     expect(mocks.finishDelivery).toHaveBeenCalledWith(
       expect.objectContaining({ownerId: 'user-a'}),
       {id: 'delivery-1', attemptCount: 1},

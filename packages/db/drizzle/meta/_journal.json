@@ -110,15 +110,22 @@
     {
       "idx": 15,
       "version": "7",
-      "when": 1798154613056,
-      "tag": "0015_periodic_email_reports",
+      "when": 1798565848296,
+      "tag": "0015_attachment_previews",
       "breakpoints": true
     },
     {
       "idx": 16,
       "version": "7",
-      "when": 1798186440751,
-      "tag": "0016_report_enabled_partial_index",
+      "when": 1798570767014,
+      "tag": "0016_retire_attachment_backfill",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798674031085,
+      "tag": "0017_monthly_report_archive",
       "breakpoints": true
     }
   ]

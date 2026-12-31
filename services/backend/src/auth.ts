@@ -191,9 +191,16 @@ const options = {
 
         authLogger.info('Account deletion verification email sent');
       },
-      async afterDelete(_user) {
+      async afterDelete(deletedUser) {
         authLogger.info('User deleted');
-        // TODO: Delete all user data from other services
+        if (config.objectStorage?.bucketName) {
+          try {
+            const {removeReportFiles} = await import('./lib/reports/storage');
+            await removeReportFiles(deletedUser.id);
+          } catch {
+            authLogger.error('Report storage cleanup failed');
+          }
+        }
       },
     },
   },

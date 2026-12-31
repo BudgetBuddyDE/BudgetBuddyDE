@@ -7,7 +7,8 @@ export const Preference = z.object({
   language: z.string().regex(/^[a-z]{2,3}_[A-Z]{2}$/),
   timeZone: z.string(),
   currency: z.currencyCode(),
-  reportEnabled: z.boolean(),
+  reportsEnabled: z.boolean(),
+  reportEmailsEnabled: z.boolean(),
   reportOptedInAt: z.iso.datetime().nullable(),
   reportOptedOutAt: z.iso.datetime().nullable(),
   reportLastDeliveryAt: z.iso.datetime().nullable(),
@@ -42,7 +43,8 @@ export const UpdatePreferencePayload = z
     language: languageSchema.optional(),
     timeZone: timeZoneSchema.optional(),
     currency: z.currencyCode().optional(),
-    reportEnabled: z.boolean().optional(),
+    reportsEnabled: z.boolean().optional(),
+    reportEmailsEnabled: z.boolean().optional(),
   })
   .strict()
   .refine(value => Object.keys(value).length > 0, 'At least one preference must be provided');

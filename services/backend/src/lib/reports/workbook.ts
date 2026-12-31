@@ -122,7 +122,7 @@ const LABELS_EN: IWorkbookLabels = {
   transactionCountGroup: 'Transaction count',
   settingsLink: 'Manage report settings',
   readMeLines: [
-    'This workbook is a monthly BudgetBuddy report for the last completed calendar month.',
+    'This workbook is a monthly BudgetBuddy report for the selected calendar month.',
     'Income is defined as transactions with a positive amount. Expenses are transactions with a negative amount.',
     'Recurring-payment rows reflect automatic executions in the period.',
     'Attachment files and signed URLs are not included in this report.',
@@ -191,7 +191,7 @@ const LABELS_DE: IWorkbookLabels = {
   transactionCountGroup: 'Anzahl Transaktionen',
   settingsLink: 'Berichtseinstellungen verwalten',
   readMeLines: [
-    'Diese Arbeitsmappe ist ein monatlicher BudgetBuddy-Bericht für den letzten vollständigen Kalendermonat.',
+    'Diese Arbeitsmappe ist ein monatlicher BudgetBuddy-Bericht für den ausgewählten Kalendermonat.',
     'Einnahmen sind Transaktionen mit positivem Betrag. Ausgaben sind Transaktionen mit negativem Betrag.',
     'Zeilen wiederkehrender Zahlungen zeigen automatische Ausführungen im Zeitraum.',
     'Anhangsdateien und signierte URLs sind nicht enthalten.',
@@ -268,11 +268,7 @@ function addTableSheet(
   return sheet;
 }
 
-function budgetRecurringLabel(
-  labels: IWorkbookLabels,
-  name: string | null,
-  id: string | null,
-): string {
+function budgetRecurringLabel(labels: IWorkbookLabels, name: string | null, id: string | null): string {
   if (name) return name;
   return id ? `${labels.deleted} ${id}` : labels.deleted;
 }
@@ -307,7 +303,10 @@ export async function buildWorkbookBuffer(
     {key: 'value', width: 44},
   ];
   overview.addRow([labels.reportTitle, '']);
-  overview.addRow([labels.period, `${formatDateOnly(dataset.periodStart, dataset.language)} - ${formatDateOnly(dataset.periodEnd, dataset.language)}`]);
+  overview.addRow([
+    labels.period,
+    `${formatDateOnly(dataset.periodStart, dataset.language)} - ${formatDateOnly(dataset.periodEnd, dataset.language)}`,
+  ]);
   overview.addRow([labels.generatedAt, formatDate(generatedAt, dataset.language, dataset.timeZone, true)]);
   overview.addRow([labels.timeZone, textCell(dataset.timeZone)]);
   overview.addRow([labels.currency, textCell(dataset.currency)]);
@@ -378,9 +377,7 @@ export async function buildWorkbookBuffer(
       amount: execution.amount ?? '',
       information: textCell(execution.information),
       category: textCell(budgetRecurringLabel(labels, execution.categoryName, execution.categoryId)),
-      paymentMethod: textCell(
-        budgetRecurringLabel(labels, execution.paymentMethodName, execution.paymentMethodId),
-      ),
+      paymentMethod: textCell(budgetRecurringLabel(labels, execution.paymentMethodName, execution.paymentMethodId)),
       transactionId: textCell(execution.transactionId),
       status: recurringStatusLabel(labels, execution.status),
     })),
@@ -442,7 +439,9 @@ export async function buildWorkbookBuffer(
   const readMe = workbook.addWorksheet(labels.readMe);
   readMe.columns = [{key: 'text', width: 110}];
   readMe.addRow([labels.reportTitle]);
-  readMe.addRow([`${labels.period}: ${formatDateOnly(dataset.periodStart, dataset.language)} - ${formatDateOnly(dataset.periodEnd, dataset.language)}`]);
+  readMe.addRow([
+    `${labels.period}: ${formatDateOnly(dataset.periodStart, dataset.language)} - ${formatDateOnly(dataset.periodEnd, dataset.language)}`,
+  ]);
   readMe.addRow([`${labels.generatedAt}: ${formatDate(generatedAt, dataset.language, dataset.timeZone, true)}`]);
   readMe.addRow([`${labels.settingsLink}: ${settingsUrl}`]);
   for (const line of labels.readMeLines) readMe.addRow([line]);

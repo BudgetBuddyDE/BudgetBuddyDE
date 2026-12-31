@@ -7,6 +7,7 @@
     "dev": "fumapress dev",
     "build": "fumapress build",
     "start": "fumapress start",
+    "check:docs": "node scripts/check-docs.mjs",
     "typecheck": "tsc --noEmit",
     "format:check": "vp fmt --check \"**/*.{json,md,mdx,ts,tsx,css}\""
   },

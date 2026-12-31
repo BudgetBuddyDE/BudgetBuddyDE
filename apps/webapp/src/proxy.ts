@@ -47,6 +47,7 @@ export const config = {
     '/subscriptions',
     '/paymentMethods',
     '/categories',
+    '/reports/:path*',
     '/settings/:path*',
   ],
 };

@@ -4,24 +4,46 @@ description: Track which account or card a transaction belongs to.
 icon: CreditCard
 ---
 
-Payment methods describe where money comes from or goes to, for example a bank account, cash, or a credit card. Every transaction and recurring payment is assigned exactly one payment method.
+Payment methods describe the source or target of money. Examples are a bank account, cash, or a credit card. Every transaction and recurring payment has exactly one payment method.
 
 ## Manage payment methods
 
-Open **Payment methods** to list, create, edit, and delete them. Each entry has:
+Open **Payment Methods**. Use the search field to filter the list.
 
-| Field       | Description                                                                        |
-| ----------- | ---------------------------------------------------------------------------------- |
-| Name        | Required, up to 40 characters, for example _Checking account_.                     |
-| Provider    | Required, up to 32 characters, for example the bank name.                          |
-| Address     | Required, up to 32 characters, for example a short identifier like an IBAN suffix. |
-| Description | Optional free-text note.                                                           |
+- Select **Create** to add one payment method or **Create multiple** to add several payment methods.
+- Use the row menu to select **Edit** or **Delete**.
 
-## Deleting a payment method
+A payment method has these fields:
 
-> **Warning:** Deleting a payment method also deletes **all transactions and recurring payments** that use it. Unlike categories, there is no merge action for payment methods.
+| Field           | Description                                                                                  |
+| --------------- | -------------------------------------------------------------------------------------------- |
+| **Name**        | Required. Up to 40 characters, for example _Checking account_.                               |
+| **Provider**    | Required. Up to 32 characters, for example the bank name, _Visa_, or _PayPal_.               |
+| **Address**     | Required. Up to 32 characters, for example an IBAN suffix, email address, or wallet address. |
+| **Description** | Optional free-text note.                                                                     |
 
-Before deleting, reassign the affected transactions and recurring payments to another payment method by editing them individually, or keep the payment method and rename it instead.
+## Merge payment methods
+
+Use the merge action to combine duplicates.
+
+1. Select the source payment methods with the row checkboxes.
+2. Select **Merge** in the selection toolbar.
+3. In **Merge payment methods**, confirm the **Source** payment methods and select the **Target** payment method.
+4. Select **Save**.
+
+BudgetBuddyDE applies all changes in one atomic step:
+
+- BudgetBuddyDE reassigns all transactions from the source payment methods to the target payment method.
+- BudgetBuddyDE reassigns all recurring payments from the source payment methods to the target payment method.
+- BudgetBuddyDE deletes the source payment methods after the reassignment.
+
+**Warning:** Merging is irreversible. Source payment methods cannot include the target payment method.
+
+## Delete a payment method
+
+> **Warning:** Deleting a payment method also deletes **all transactions and recurring payments** that use it.
+
+Before deleting, merge the payment method into another one, reassign the affected transactions and recurring payments individually, or rename the payment method instead.
 
 ## Related pages
 

@@ -1,38 +1,36 @@
 import type {TUserID} from '@budgetbuddyde/api';
 import {SignedAttachmentUrlTTL, type TAttachment, type TAttachmentWithUrl} from '@budgetbuddyde/api/attachment';
-import {Category} from '@budgetbuddyde/api/category';
-import {PaymentMethod} from '@budgetbuddyde/api/paymentMethod';
 import {attachments, TransactionSchemas, transactionAttachments, transactions} from '@budgetbuddyde/db/backend';
 import {toZonedTime} from 'date-fns-tz';
-import {and, eq, inArray, sql} from 'drizzle-orm';
+import {and, eq, inArray, notExists, sql} from 'drizzle-orm';
 import z from 'zod';
 import {invalidateDomainMutation} from './cache';
+import {categoryAndPaymentMethodFilters, paymentFilters} from './paymentFilters';
+import {ownsPaymentReferences} from './paymentReferences';
 import {config} from '../config';
 import {db} from '../db';
 import {logger} from '../lib';
-import {TransactionAttachmentHandler} from '../lib/attachment';
+import {getAttachmentService} from '../lib/attachment/service';
 import {ApiResponse, HTTPStatusCode, NotFoundError} from '../models';
 import {assembleFilter, type TAdditionalFilter} from '../router/assembleFilter';
-import {hasAllOwnedIds, ownedIdsFinder} from '../router/batch';
 import {paginationFields, paginationWindow, refinePagination} from '../router/pagination';
+
 const attachmentLogger = logger.child({module: 'transactions.attachments'});
-let attachmentService: TransactionAttachmentHandler | undefined;
 
-function getAttachmentService(): TransactionAttachmentHandler {
-  attachmentService ??= new TransactionAttachmentHandler(config.getRequiredObjectStorageConfig().bucketName);
-  return attachmentService;
-}
-
-const mapAttachmentWithUrl = (attachment: {
-  id: string;
-  ownerId: string;
-  fileName: string;
-  fileExtension: string;
-  contentType: string;
-  location: string;
-  createdAt: Date;
-  signedUrl: TAttachmentWithUrl['signedUrl'];
-}): TAttachmentWithUrl => ({
+export const mapAttachmentWithUrl = (
+  attachment: {
+    id: string;
+    ownerId: string;
+    fileName: string;
+    fileExtension: string;
+    contentType: string;
+    location: string;
+    createdAt: Date;
+    previewSignedUrl?: string;
+    signedUrl: TAttachmentWithUrl['signedUrl'];
+  },
+  includePreview = true,
+): TAttachmentWithUrl => ({
   id: attachment.id as TAttachmentWithUrl['id'],
   ownerId: attachment.ownerId as TUserID,
   fileName: attachment.fileName,
@@ -40,6 +38,7 @@ const mapAttachmentWithUrl = (attachment: {
   contentType: attachment.contentType as TAttachmentWithUrl['contentType'],
   location: attachment.location,
   signedUrl: attachment.signedUrl,
+  ...(includePreview && attachment.previewSignedUrl ? {previewSignedUrl: attachment.previewSignedUrl} : {}),
   createdAt: attachment.createdAt.toISOString(),
 });
 
@@ -49,26 +48,7 @@ export const transactionListSchema = z
     ...paginationFields,
     $dateFrom: z.coerce.date().optional(),
     $dateTo: z.coerce.date().optional(),
-    $categories: z
-      .array(Category.shape.id)
-      .or(Category.shape.id)
-      .transform(value => (Array.isArray(value) ? value : [value]))
-      .optional(),
-    $excl_categories: z
-      .array(Category.shape.id)
-      .or(Category.shape.id)
-      .transform(value => (Array.isArray(value) ? value : [value]))
-      .optional(),
-    $paymentMethods: z
-      .array(PaymentMethod.shape.id)
-      .or(PaymentMethod.shape.id)
-      .transform(value => (Array.isArray(value) ? value : [value]))
-      .optional(),
-    $excl_paymentMethods: z
-      .array(PaymentMethod.shape.id)
-      .or(PaymentMethod.shape.id)
-      .transform(value => (Array.isArray(value) ? value : [value]))
-      .optional(),
+    ...categoryAndPaymentMethodFilters,
     $receiver: z.string().optional(),
     $transactionType: z.enum(['income', 'expense']).optional(),
   })
@@ -91,9 +71,7 @@ export async function listTransactions(
   input: z.input<typeof transactionListSchema> = {},
   includeAttachments = true,
 ) {
-  const parsedInput = transactionListSchema.parse(input);
-
-  const query = parsedInput;
+  const query = transactionListSchema.parse(input);
   const additionalFilters: TAdditionalFilter<(typeof transactions)['_']['config']>[] = [];
   if (query.$dateFrom) {
     const dateFrom = toZonedTime(query.$dateFrom, config.timezone);
@@ -105,15 +83,7 @@ export async function listTransactions(
     dateTo.setHours(23, 59, 59, 999);
     additionalFilters.push({columnName: 'processedAt', operator: 'lte', value: dateTo});
   }
-  if (query.$categories) {
-    additionalFilters.push({columnName: 'categoryId', operator: 'in', value: query.$categories});
-  }
-  if (query.$excl_categories) {
-    additionalFilters.push({columnName: 'categoryId', operator: 'notIn', value: query.$excl_categories});
-  }
-  if (query.$paymentMethods) {
-    additionalFilters.push({columnName: 'paymentMethodId', operator: 'in', value: query.$paymentMethods});
-  }
+  additionalFilters.push(...paymentFilters(query));
   if (query.$receiver) {
     additionalFilters.push({columnName: 'receiver', operator: 'eq', value: query.$receiver});
   }
@@ -123,9 +93,7 @@ export async function listTransactions(
   if (query.$transactionType === 'expense') {
     additionalFilters.push({columnName: 'transferAmount', operator: 'lte', value: -Number.EPSILON});
   }
-  if (query.$excl_paymentMethods) {
-    additionalFilters.push({columnName: 'paymentMethodId', operator: 'notIn', value: query.$excl_paymentMethods});
-  }
+
   const filter = assembleFilter(
     transactions,
     {ownerColumnName: 'ownerId', ownerValue: userId},
@@ -151,7 +119,7 @@ export async function listTransactions(
       orderBy(fields, operators) {
         return [operators.desc(fields.processedAt), operators.desc(fields.updatedAt)];
       },
-      ...paginationWindow(parsedInput),
+      ...paginationWindow(query),
       with: {
         category: true,
         paymentMethod: true,
@@ -252,12 +220,15 @@ export async function listTransactions(
   }
 
   const previewRows = Array.from(previewRowsByTransactionId.values()).flat();
-  const {signedUrls} = await getAttachmentService().generateSignedUrls(
-    previewRows.map(previewRow => ({
-      attachmentId: previewRow.id as TAttachment['id'],
-      objectStoreLocation: previewRow.location,
-    })),
-  );
+  const {signedUrls} =
+    previewRows.length === 0
+      ? {signedUrls: new Map<string, string>()}
+      : await getAttachmentService().generateSignedUrls(
+          previewRows.map(previewRow => ({
+            attachmentId: previewRow.id as TAttachment['id'],
+            objectStoreLocation: previewRow.location,
+          })),
+        );
 
   const previewAttachmentsByTransactionId = new Map<string, TAttachmentWithUrl[]>();
   for (const [transactionId, previewRows] of previewRowsByTransactionId.entries()) {
@@ -288,7 +259,12 @@ export async function listTransactions(
     .build();
 }
 
-export async function getTransaction(userId: string, entityIdInput: string, includeAttachments = true) {
+export async function getTransaction(
+  userId: string,
+  entityIdInput: string,
+  includeAttachments = true,
+  includePreview = true,
+) {
   TransactionSchemas.select.shape.id.parse(entityIdInput);
   const entityId = entityIdInput;
   const record = await db.query.transactions.findFirst({
@@ -317,16 +293,16 @@ export async function getTransaction(userId: string, entityIdInput: string, incl
       .withFrom('db')
       .build();
   try {
-    const {attachments: foundAttachments} = await getAttachmentService().findAttachmentsByTransactionId(
+    const {attachments: foundAttachments, totalCount} = await getAttachmentService().findAttachmentsByTransactionId(
       userId,
       entityId,
     );
-    const attachmentsWithUrl = foundAttachments.map(a => mapAttachmentWithUrl(a));
+    const attachmentsWithUrl = foundAttachments.map(a => mapAttachmentWithUrl(a, includePreview));
 
     const enrichedRecord = {
       ...record,
       attachments: attachmentsWithUrl,
-      attachmentCount: attachmentsWithUrl.length,
+      attachmentCount: totalCount,
     };
 
     return ApiResponse.builder<typeof enrichedRecord>()
@@ -355,6 +331,7 @@ export async function listTransactionAttachments(
   userId: string,
   entityIdInput: string,
   input: z.input<typeof transactionAttachmentsQuerySchema> = {},
+  includePreview = true,
 ) {
   TransactionSchemas.select.shape.id.parse(entityIdInput);
   const parsedInput = transactionAttachmentsQuerySchema.parse(input);
@@ -371,7 +348,7 @@ export async function listTransactionAttachments(
       .withStatus(HTTPStatusCode.OK)
       .withMessage('Fetched transaction attachments successfully')
       .withTotalCount(totalCount)
-      .withData(foundAttachments.map(a => mapAttachmentWithUrl(a)))
+      .withData(foundAttachments.map(a => mapAttachmentWithUrl(a, includePreview)))
       .build();
   } catch (err) {
     return ApiResponse.builder()
@@ -383,24 +360,17 @@ export async function listTransactionAttachments(
 export async function createTransaction(userId: string, input: z.input<typeof transactionCreateSchema>) {
   const parsedInput = transactionCreateSchema.parse(input);
 
-  const [categoryOwned, paymentMethodOwned] = await Promise.all([
-    hasAllOwnedIds(userId, [parsedInput.categoryId], ownedIdsFinder(db.query.categories)),
-    hasAllOwnedIds(userId, [parsedInput.paymentMethodId], ownedIdsFinder(db.query.paymentMethods)),
-  ]);
-  if (!categoryOwned || !paymentMethodOwned) {
+  if (!(await ownsPaymentReferences(userId, [parsedInput]))) {
     return ApiResponse.builder()
       .withStatus(HTTPStatusCode.BAD_REQUEST)
       .withMessage('Referenced category or payment method is invalid')
       .build();
   }
 
-  const requestBody = [parsedInput].map(body => {
-    body.ownerId = userId;
-    return body as z.infer<typeof TransactionSchemas.insert>;
-  });
+  const requestBody = {...parsedInput, ownerId: userId};
 
   try {
-    const createdRecords = await db.insert(transactions).values(requestBody).returning();
+    const createdRecords = await db.insert(transactions).values([requestBody]).returning();
     if (createdRecords.length === 0) {
       throw new Error('No transaction created');
     }
@@ -426,23 +396,14 @@ export async function updateTransaction(
   TransactionSchemas.select.shape.id.parse(entityIdInput);
   const parsedInput = transactionUpdateSchema.parse(input);
 
-  const [categoryOwned, paymentMethodOwned] = await Promise.all([
-    hasAllOwnedIds(userId, parsedInput.categoryId ? [parsedInput.categoryId] : [], ownedIdsFinder(db.query.categories)),
-    hasAllOwnedIds(
-      userId,
-      parsedInput.paymentMethodId ? [parsedInput.paymentMethodId] : [],
-      ownedIdsFinder(db.query.paymentMethods),
-    ),
-  ]);
-  if (!categoryOwned || !paymentMethodOwned) {
+  if (!(await ownsPaymentReferences(userId, [parsedInput]))) {
     return ApiResponse.builder()
       .withStatus(HTTPStatusCode.BAD_REQUEST)
       .withMessage('Referenced category or payment method is invalid')
       .build();
   }
 
-  const requestBody = parsedInput;
-  requestBody.ownerId = userId;
+  const requestBody = {...parsedInput, ownerId: userId};
 
   try {
     const updatedRecord = await db
@@ -472,14 +433,43 @@ export async function removeTransaction(userId: string, entityIdInput: string) {
   const entityId = entityIdInput;
 
   try {
-    const deletedRecord = await db
-      .delete(transactions)
-      .where(and(eq(transactions.ownerId, userId), eq(transactions.id, entityId)))
-      .returning();
-    if (deletedRecord.length === 0) {
-      throw new NotFoundError('Transaction not found');
-    }
+    const removed = await db.transaction(async tx => {
+      const owned = and(eq(transactions.ownerId, userId), eq(transactions.id, entityId));
+      // Lock the parent before reading links so no new references can appear during deletion.
+      const [record] = await tx.select({id: transactions.id}).from(transactions).where(owned).for('update');
+      if (!record) throw new NotFoundError('Transaction not found');
+      const linked = await tx
+        .select({id: attachments.id})
+        .from(attachments)
+        .innerJoin(transactionAttachments, eq(attachments.id, transactionAttachments.attachmentId))
+        .where(and(eq(attachments.ownerId, userId), eq(transactionAttachments.transactionId, entityId)))
+        .orderBy(attachments.id)
+        .for('update');
+      await tx.delete(transactions).where(owned);
+      if (!linked.length) return [];
+      // The cascade has removed this transaction's links. Keep files still used elsewhere.
+      const remaining = tx
+        .select({id: transactionAttachments.attachmentId})
+        .from(transactionAttachments)
+        .where(eq(transactionAttachments.attachmentId, attachments.id));
+      const orphaned = await tx
+        .delete(attachments)
+        .where(
+          and(
+            eq(attachments.ownerId, userId),
+            inArray(
+              attachments.id,
+              linked.map(item => item.id),
+            ),
+            notExists(remaining),
+          ),
+        )
+        .returning({id: attachments.id, location: attachments.location, previewLocation: attachments.previewLocation});
+      if (orphaned.length) getAttachmentService(); // Fail before commit if storage is not configured.
+      return orphaned;
+    });
     await invalidateDomainMutation(userId, '/api/transaction');
+    if (removed.length) await getAttachmentService().cleanupDeletedAttachments(removed);
     return ApiResponse.builder()
       .withStatus(HTTPStatusCode.OK)
       .withMessage('Transaction deleted successfully')

@@ -125,7 +125,7 @@ describe('report delivery store', () => {
     };
     const claim = {id: 'd1', attemptCount: 3};
     const calls: Record<string, unknown> = {};
-    db.select.mockReturnValueOnce(selectChain([{reportEnabled: true}], calls) as never);
+    db.select.mockReturnValueOnce(selectChain([{reportEmailsEnabled: true}], calls) as never);
     await expect(store.canDeliverReport(recipient, claim)).resolves.toBe(true);
     const query = new PgDialect().sqlToQuery(calls.where as never);
     expect(query.params).toEqual(
@@ -142,7 +142,7 @@ describe('report delivery store', () => {
     };
     db.transaction.mockImplementationOnce(async callback => callback(tx as never));
     await store.unsubscribeReports('user-a', new Date('2026-12-25T00:00:00.000Z'), 'unsubscribed');
-    expect(prefUpdate.calls.set).toMatchObject({reportEnabled: false, reportOptedOutAt: expect.any(Date)});
+    expect(prefUpdate.calls.set).toMatchObject({reportEmailsEnabled: false, reportOptedOutAt: expect.any(Date)});
     expect(deliveryUpdate.calls.set).toMatchObject({status: 'failed', errorCode: 'unsubscribed'});
   });
 });

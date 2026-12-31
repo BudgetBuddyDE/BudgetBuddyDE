@@ -14,6 +14,7 @@ import {Image} from '@/components/Image';
 import {Formatter} from '@/utils/Formatter';
 import {ActionButton} from './ActionButton';
 import {Icon} from '../Icon';
+import type {ViewedAttachment} from './AttachmentLightbox';
 import {PreviewPill} from './PreviewPill';
 
 export type AttachmentActionProps = Omit<StackProps, 'onClick'> & {
@@ -46,7 +47,7 @@ export type AttachmentThumbnailProps = {
   /** The attachment to display. */
   attachment: TAttachmentWithUrl;
   /** Called when the user clicks the view action to open the lightbox. */
-  onView: (attachment: TAttachmentWithUrl) => void;
+  onView: (attachment: ViewedAttachment) => void;
   /** Called when the user clicks the download action. */
   onDownload: (attachment: TAttachmentWithUrl) => void;
   /** Called when the user clicks the delete action. */
@@ -67,7 +68,8 @@ export const AttachmentThumbnail: React.FC<AttachmentThumbnailProps> = memo(
   ({attachment, onView, onDownload, onDelete, preload = false}) => {
     const theme = useTheme();
     const [imgError, setImgError] = useState(false);
-    const [imgLoaded, setImgLoaded] = useState(false);
+    const [thumbnail, setThumbnail] = useState<string>();
+    const imgLoaded = !!thumbnail;
     const imageHostname = new URL(attachment.signedUrl).hostname;
     const isLocalImage = imageHostname === 'localhost' || imageHostname === '127.0.0.1';
 
@@ -96,6 +98,7 @@ export const AttachmentThumbnail: React.FC<AttachmentThumbnailProps> = memo(
               }}
             >
               <ImageNotSupportedRounded color="disabled" sx={{fontSize: 40}} />
+              <PreviewPill attachment={attachment} onClick={onView} />
             </Box>
           ) : (
             <>
@@ -107,7 +110,7 @@ export const AttachmentThumbnail: React.FC<AttachmentThumbnailProps> = memo(
                 preload={preload}
                 unoptimized={isLocalImage}
                 sizes="(max-width: 600px) 50vw, (max-width: 960px) 33vw, 25vw"
-                onLoad={() => setImgLoaded(true)}
+                onLoad={event => setThumbnail(event.currentTarget.currentSrc || event.currentTarget.src)}
                 onError={() => setImgError(true)}
                 sx={{
                   objectFit: 'cover',
@@ -127,7 +130,7 @@ export const AttachmentThumbnail: React.FC<AttachmentThumbnailProps> = memo(
                   transition: 'opacity 0.2s ease, transform 0.2s ease',
                 }}
               >
-                <PreviewPill attachment={attachment} onClick={onView} />
+                <PreviewPill attachment={attachment} onClick={() => onView({...attachment, thumbnail})} />
               </Box>
             </>
           )}

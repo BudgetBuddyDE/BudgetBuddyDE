@@ -16,6 +16,7 @@ import {closeRedis, getAuthRedisClient, getRedisClient} from './db/redis';
 import {processRecurringPayments} from './jobs/processRecurringPayments';
 import {processMonthlyReports} from './jobs/sendMonthlyReports';
 import {logger} from './lib/logger';
+import {startReportQueue, stopReportQueue} from './lib/reports/jobs';
 import {closeReportWorkbookPool} from './lib/reports/workbookPool';
 import {destroyS3Client} from './lib/s3';
 import {cacheResponse, handleError, invalidateCache, logRequest, servedBy, setRequestContext} from './middleware';
@@ -35,6 +36,7 @@ import {
   ReportRouter,
   TransactionRouter,
 } from './router';
+import {reportsRouter} from './router/reports.router';
 
 const HEALTH_CHECK_TIMEOUT_MS = 2000;
 
@@ -187,6 +189,7 @@ export function createApp(): Express {
   app.use(setRequestContext);
   app.use(express.json());
   app.use(enforceDelegation);
+  app.use('/api/reports', reportsRouter);
   app.use(cacheResponse);
   app.use(invalidateCache);
 
@@ -260,8 +263,9 @@ async function stopServer(server: Server, signal: NodeJS.Signals): Promise<void>
   );
   for (const job of scheduledJobs.splice(0)) job.stop();
   const pendingReportJob = activeReportJob;
+  const queueStopped = stopReportQueue();
   const closed = new Promise<void>(resolve => server.close(() => resolve()));
-  await closed;
+  await Promise.all([closed, queueStopped]);
   if (pendingReportJob) await pendingReportJob;
   await Promise.allSettled([pool.end(), closeRedis(), closeReportWorkbookPool()]);
   destroyS3Client();
@@ -280,6 +284,7 @@ export function startServer(): Server {
       logLevel: config.log.level,
     });
 
+    startReportQueue();
     const recurringPaymentsJob = config.jobs.recurringPayments;
     scheduledJobs.push(
       cron.schedule(recurringPaymentsJob.schedule, processRecurringPayments, {

@@ -1,8 +1,10 @@
 import {mock, type AnyMock} from './mock';
 
 type AttachmentServiceMock = {
+  cleanupDeletedAttachments: AnyMock;
   verifyOwnership: AnyMock;
   generateSignedUrl: AnyMock;
+  signPreview: AnyMock;
   generateSignedUrls: AnyMock;
   findAttachmentsByTransactionId: AnyMock;
   deleteAttachmentsByTransactionId: AnyMock;
@@ -13,8 +15,10 @@ type AttachmentServiceMock = {
 
 /** Instance methods used by the shared attachment service across all tests. */
 export const attachmentService: AttachmentServiceMock = {
+  cleanupDeletedAttachments: mock(),
   verifyOwnership: mock(),
   generateSignedUrl: mock(),
+  signPreview: mock(),
   generateSignedUrls: mock(),
   findAttachmentsByTransactionId: mock(),
   deleteAttachmentsByTransactionId: mock(),

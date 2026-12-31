@@ -3,6 +3,8 @@ import {
   boolean,
   date,
   doublePrecision,
+  foreignKey,
+  unique,
   index,
   integer,
   primaryKey,
@@ -48,7 +50,8 @@ export const preferences = backendSchema.table(
     // The longest IANA time zone name is 32 characters (America/Argentina/ComodRivadavia), but we allow for some future-proofing with 64 characters.
     timeZone: varchar('time_zone', {length: 64}).default('Europe/Berlin').notNull(),
     currency: varchar({length: 3}).default('EUR').notNull(),
-    reportEnabled: boolean('report_enabled').default(false).notNull(),
+    reportsEnabled: boolean('reports_enabled').default(false).notNull(),
+    reportEmailsEnabled: boolean('report_enabled').default(false).notNull(),
     reportOptedInAt: timestamp('report_opted_in_at', {withTimezone: true}),
     reportOptedOutAt: timestamp('report_opted_out_at', {withTimezone: true}),
     reportConsentVersion: varchar('report_consent_version', {length: 32}),
@@ -64,7 +67,72 @@ export const preferences = backendSchema.table(
   table => [
     index('preference_report_enabled_owner_idx')
       .on(table.ownerId)
-      .where(sql`${table.reportEnabled} = true`),
+      .where(sql`${table.reportEmailsEnabled} = true`),
+  ],
+);
+
+export const reportVersions = backendSchema.table(
+  'report_version',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ownerId: varchar('owner_id')
+      .notNull()
+      .references(() => user.id, {onDelete: 'cascade'}),
+    periodKey: varchar('period_key', {length: 7}).notNull(),
+    contentHash: varchar('content_hash', {length: 64}).notNull(),
+    version: integer('version'),
+    source: text('source', {enum: ['manual', 'automatic']}).notNull(),
+    objectKey: text('object_key').notNull(),
+    bytes: integer('bytes'),
+    dataAt: timestamp('data_at', {withTimezone: true}).notNull(),
+    createdAt: timestamp('created_at', {withTimezone: true}),
+    leaseUntil: timestamp('lease_until', {withTimezone: true}),
+    language: text('language').notNull(),
+    currency: text('currency').notNull(),
+    timeZone: text('time_zone').notNull(),
+    transactionCount: integer('transaction_count').notNull(),
+    income: doublePrecision('income').notNull(),
+    expenses: doublePrecision('expenses').notNull(),
+    balance: doublePrecision('balance').notNull(),
+  },
+  t => [
+    unique().on(t.ownerId, t.id),
+    uniqueIndex('report_content_idx').on(t.ownerId, t.periodKey, t.contentHash),
+    uniqueIndex('report_version_idx').on(t.ownerId, t.periodKey, t.version),
+  ],
+);
+
+export const reportJobs = backendSchema.table(
+  'report_job',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ownerId: varchar('owner_id')
+      .notNull()
+      .references(() => user.id, {onDelete: 'cascade'}),
+    requestId: uuid('request_id').notNull(),
+    periodKey: varchar('period_key', {length: 7}).notNull(),
+    status: text('status', {enum: ['queued', 'running', 'ready', 'failed']})
+      .notNull()
+      .default('queued'),
+    sendEmail: boolean('send_email').notNull(),
+    addressHash: text('address_hash'),
+    mailStatus: text('mail_status', {enum: ['sending', 'sent', 'failed', 'unknown']}),
+    messageId: text('message_id'),
+    reportId: uuid('report_id'),
+    reused: boolean('reused').notNull().default(false),
+    attempts: integer('attempts').default(0).notNull(),
+    errorCode: text('error_code'),
+    createdAt: timestamp('created_at', {withTimezone: true}).defaultNow().notNull(),
+    availableAt: timestamp('available_at', {withTimezone: true}).defaultNow().notNull(),
+  },
+  t => [
+    uniqueIndex('report_request_idx').on(t.ownerId, t.requestId),
+    index('report_queue_idx').on(t.status, t.availableAt),
+    index('report_job_owner_idx').on(t.ownerId, t.createdAt),
+    foreignKey({
+      columns: [t.ownerId, t.reportId],
+      foreignColumns: [reportVersions.ownerId, reportVersions.id],
+    }).onDelete('cascade'),
   ],
 );
 
@@ -77,6 +145,7 @@ export const reportDeliveries = backendSchema.table(
       .references(() => user.id, {onDelete: 'cascade'}),
     periodKey: varchar('period_key', {length: 7}).notNull(),
     contentHash: varchar('content_hash', {length: 64}).notNull(),
+    reportId: uuid('report_id'),
     deliveryKey: varchar('delivery_key').notNull(),
     forced: boolean().default(false).notNull(),
     forceRequestedAt: timestamp('force_requested_at', {withTimezone: true}),
@@ -92,6 +161,10 @@ export const reportDeliveries = backendSchema.table(
     sentAt: timestamp('sent_at', {withTimezone: true}),
   },
   table => [
+    foreignKey({
+      columns: [table.ownerId, table.reportId],
+      foreignColumns: [reportVersions.ownerId, reportVersions.id],
+    }).onDelete('cascade'),
     uniqueIndex('report_delivery_delivery_key_idx').on(table.deliveryKey),
     index('report_delivery_owner_period_sent_at_idx').on(table.ownerId, table.periodKey, table.sentAt),
   ],
@@ -251,6 +324,7 @@ export const attachments = backendSchema.table(
     fileName: varchar({length: 255}).notNull(), // Original file name with extension
     fileExtension: varchar({length: 16}).notNull(), // File extension only
     contentType: varchar({length: 128}).notNull(), // MIME type
+    previewLocation: text('preview_location'),
     location: text().notNull().unique(), // Storage location path
     createdAt: timestamp('created_at', {withTimezone: true}).defaultNow().notNull(),
   },

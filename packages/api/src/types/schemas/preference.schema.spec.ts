@@ -18,8 +18,8 @@ describe('preference schemas', () => {
     expect(UpdatePreferencePayload.safeParse({timeZone: 'Not/AZone'}).success).toBe(false);
     expect(UpdatePreferencePayload.safeParse({currency: 'ZZZ'}).success).toBe(false);
     expect(UpdatePreferencePayload.safeParse({timeZone: 'Europe/Berlin', currency: 'EUR'}).success).toBe(true);
-    expect(UpdatePreferencePayload.safeParse({reportEnabled: true}).success).toBe(true);
-    expect(UpdatePreferencePayload.safeParse({reportEnabled: 'yes'}).success).toBe(false);
+    expect(UpdatePreferencePayload.safeParse({reportEmailsEnabled: true}).success).toBe(true);
+    expect(UpdatePreferencePayload.safeParse({reportEmailsEnabled: 'yes'}).success).toBe(false);
     expect(UpdatePreferencePayload.safeParse({reportOptedInAt: '2026-01-01T00:00:00.000Z'}).success).toBe(false);
     expect(UpdatePreferencePayload.safeParse({reportForceRedeliveryAt: '2026-01-01T00:00:00.000Z'}).success).toBe(
       false,
@@ -35,7 +35,8 @@ describe('preference schemas', () => {
         language: 'en_US',
         timeZone: 'Europe/Berlin',
         currency: 'EUR',
-        reportEnabled: false,
+        reportsEnabled: true,
+        reportEmailsEnabled: false,
         reportOptedInAt: null,
         reportOptedOutAt: null,
         reportLastDeliveryAt: null,

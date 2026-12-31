@@ -31,7 +31,7 @@ describe('report unsubscribe', () => {
     const now = new Date('2026-12-26T00:00:00.000Z');
     const result = await reportDomain.unsubscribe(token, now);
 
-    expect(result).toMatchObject({status: 200, data: {reportEnabled: false}});
+    expect(result).toMatchObject({status: 200, data: {reportEmailsEnabled: false}});
     expect(mocks.unsubscribeReports).toHaveBeenCalledWith('user-a', now, 'unsubscribed');
     expect(mocks.invalidate).toHaveBeenCalledWith('user-a', '/api/preference');
     expect(mocks.logger.info).toHaveBeenCalledWith('Report emails unsubscribed', {status: 'unsubscribed'});

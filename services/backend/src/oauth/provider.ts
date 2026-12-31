@@ -66,7 +66,8 @@ export function oauthPlugins() {
       clientRegistrationDefaultScopes: ['mcp:tools'],
       clientRegistrationAllowedScopes: scopes.slice(1),
       accessTokenExpiresIn: 900,
-      refreshTokenReuseInterval: 0,
+      // ChatGPT retries and parallelizes refreshes; overlap prevents family revocation.
+      refreshTokenReuseInterval: 30,
       clientPrivileges: () => false,
       resourcePrivileges: () => false,
       postLogin: {

@@ -10,7 +10,7 @@ icon: GitBranch
 
 1. `set-self` runs serially when `repository` detects a new revision of `main`, including direct pushes and dependency updates. It reads `ci/pipeline.yaml` and `ci/vars.yaml` from that revision and updates the running pipeline with `set_pipeline: self`. It writes nothing to Git. Concourse can skip intermediate revisions when commits arrive close together.
 2. `build` requires `passed: [set-self]` for its `repository` version. It runs `build.task.yaml` to install dependencies with the frozen lockfile, type-check `.railway/railway.ts` without a Railway token, and run `pnpm run ci` across the workspace. Cogito reports the commit status to GitHub.
-3. `apply-iac` requires `passed: [build]`. It is the only job that receives the production Railway token. It saves and applies a Railway infrastructure plan for the successful revision. Destructive changes require manual confirmation.
+3. `apply-iac` requires `passed: [build]`. Only this job receives the production Railway token. It skips empty plans and blocks destructive changes for manual review. For permitted changes, it applies the saved plan and checks production again. If differences remain, the job fails. Check the latest plan before you retry because Railway may have already applied changes.
 
 The following jobs keep their own triggers and run independently of `set-self`.
 

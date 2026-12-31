@@ -103,8 +103,18 @@ describe('processRecurringPayments', () => {
     await processRecurringPayments();
 
     expect(invalidateUserCaches).toHaveBeenCalledTimes(2);
-    expect(invalidateUserCaches).toHaveBeenCalledWith('user-a', ['/api/transaction', '/api/budget', '/api/insights']);
-    expect(invalidateUserCaches).toHaveBeenCalledWith('user-b', ['/api/transaction', '/api/budget', '/api/insights']);
+    expect(invalidateUserCaches).toHaveBeenCalledWith('user-a', [
+      '/api/transaction',
+      '/api/budget',
+      '/api/insights',
+      '/api/category',
+    ]);
+    expect(invalidateUserCaches).toHaveBeenCalledWith('user-b', [
+      '/api/transaction',
+      '/api/budget',
+      '/api/insights',
+      '/api/category',
+    ]);
   });
 
   it('logs candidate query failures without rejecting the job', async () => {
@@ -145,7 +155,12 @@ describe('processRecurringPayments', () => {
     await processRecurringPayments();
 
     expect(invalidateUserCaches).toHaveBeenCalledTimes(1);
-    expect(invalidateUserCaches).toHaveBeenCalledWith('user-c', ['/api/transaction', '/api/budget', '/api/insights']);
+    expect(invalidateUserCaches).toHaveBeenCalledWith('user-c', [
+      '/api/transaction',
+      '/api/budget',
+      '/api/insights',
+      '/api/category',
+    ]);
     expect(info).toHaveBeenLastCalledWith(expect.any(String), {
       scheduledFor: '2026-08-28',
       processedCount: 1,

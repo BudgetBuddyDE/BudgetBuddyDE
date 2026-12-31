@@ -32,12 +32,18 @@ See the [operations guide](../apps/documentation/docs/ci/operating.md).
 ## Other jobs
 
 After a successful `build` on the configured branch, `apply-iac` runs the pinned
-Railway CLI through `pnpm dlx`, saves a plan, and applies exactly that plan. Only
-this job receives the production Railway token. pnpm runs the CLI's postinstall
-script automatically. If setup fails, check the pnpm version, download output
-and `railway --version` in the task log. Destructive changes such as deleting
-services or variables are rejected by the non-interactive apply and must be run
-manually with `--confirm-destructive`.
+Railway CLI through `pnpm dlx`. Only this job receives the production Railway
+token. The job checks the saved plan before applying it. It rejects destructive
+changes, including deletions and replacements, and rejects unsupported plan
+formats or operations. It skips an empty plan. Otherwise, it applies only the
+checked artifact and requires a fresh, empty verification plan.
+
+CI reports phases, counts, and known service and operation names. For a failed
+job, check the live environment before retrying: apply may have changed it before
+verification failed. Run a read-only plan from the same Git revision with
+authorized Railway access to diagnose the failure. Keep the output private.
+Reconcile unexpected changes in Git. Review intentional destructive changes
+separately; CI does not bypass the guard.
 
 Dependency updates run weekly, validate before committing, and push using the
 `repository` resource. The Git identity needs permission to push
@@ -67,6 +73,7 @@ Local verification:
 
 ```sh
 fly validate-pipeline -c ci/pipeline.yaml -l ci/vars.yaml --strict
+node --test ci/railway-iac.test.mjs
 pnpm exec tsc --noEmit --strict --skipLibCheck \
   --target es2023 --module esnext --moduleResolution bundler .railway/railway.ts
 pnpm run ci

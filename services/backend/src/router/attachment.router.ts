@@ -2,21 +2,17 @@ import {AttachmentSchemas} from '@budgetbuddyde/db/backend';
 import {Router} from 'express';
 import validateRequest from 'express-zod-safe';
 import {z} from 'zod';
-import {config} from '../config';
+
 import {getAttachment, attachmentQuerySchema} from '../domain/attachment';
 import {executeDomain} from '../domain/response';
 import {logger} from '../lib';
-import {TransactionAttachmentHandler} from '../lib/attachment';
+import {getAttachmentService} from '../lib/attachment/service';
+import {invalidateUserCaches} from '../middleware/cache.middleware';
+
 import {ApiResponse, HTTPStatusCode} from '../models';
 
 export const attachmentRouter = Router();
 const attachmentLogger = logger.child({module: 'attachment.router'});
-let attachmentService: TransactionAttachmentHandler | undefined;
-
-function getAttachmentService(): TransactionAttachmentHandler {
-  attachmentService ??= new TransactionAttachmentHandler(config.getRequiredObjectStorageConfig().bucketName);
-  return attachmentService;
-}
 
 /**
  * GET /api/attachment/:attachmentId
@@ -39,7 +35,7 @@ attachmentRouter.get(
         .buildAndSend(res);
     }
 
-    await executeDomain(res, () => getAttachment(userId, req.params.attachmentId, req.query));
+    await executeDomain(res, () => getAttachment(userId, req.params.attachmentId, req.query, !req.context.mcpScopes));
   },
 );
 
@@ -73,6 +69,7 @@ attachmentRouter.delete(
           .buildAndSend(res);
       }
 
+      await invalidateUserCaches(userId, ['/api/transaction']);
       ApiResponse.builder().withMessage('Attachment deleted successfully').buildAndSend(res);
     } catch (error) {
       attachmentLogger.error("Couldn't delete attachment", error instanceof Error ? error : new Error(String(error)));

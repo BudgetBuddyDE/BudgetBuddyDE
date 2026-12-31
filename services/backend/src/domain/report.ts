@@ -21,7 +21,7 @@ export async function unsubscribe(token: string | undefined, now = new Date()) {
     ApiResponse.builder()
       .withStatus(HTTPStatusCode.OK)
       .withMessage('Email reports disabled')
-      .withData({reportEnabled: false})
+      .withData({reportEmailsEnabled: false})
       .withFrom('db')
       .build(),
   );

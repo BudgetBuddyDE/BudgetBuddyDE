@@ -22,7 +22,8 @@ const preference = (overrides: Record<string, unknown> = {}) => ({
     language: 'en_US',
     timeZone: 'Europe/Berlin',
     currency: 'EUR',
-    reportEnabled: false,
+    reportsEnabled: true,
+    reportEmailsEnabled: false,
     reportOptedInAt: null,
     reportOptedOutAt: null,
     reportLastDeliveryAt: null,
@@ -45,7 +46,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(authClient.useSession).mockReturnValue(session(true));
   get.mockResolvedValue([preference(), null]);
-  update.mockResolvedValue([preference({reportEnabled: true}), null]);
+  update.mockResolvedValue([preference({reportEmailsEnabled: true}), null]);
 });
 
 afterEach(() => cleanup());
@@ -68,7 +69,7 @@ describe('EmailReports', () => {
 
     fireEvent.click(checkbox);
 
-    await waitFor(() => expect(update).toHaveBeenCalledWith({reportEnabled: true}));
+    await waitFor(() => expect(update).toHaveBeenCalledWith({reportEmailsEnabled: true}));
     await waitFor(() => expect(checkbox).toBeChecked());
     expect(showSnackbar).toHaveBeenCalledWith({message: 'Email reports enabled.'});
     expect(screen.getByRole('link', {name: 'Privacy policy'})).toHaveAttribute(
@@ -101,13 +102,13 @@ describe('EmailReports', () => {
   it('disables reports and displays the last delivery status', async () => {
     get.mockResolvedValueOnce([
       preference({
-        reportEnabled: true,
+        reportEmailsEnabled: true,
         reportLastDeliveryAt: '2026-12-02T08:00:00.000Z',
         reportLastDeliveryStatus: 'sent',
       }),
       null,
     ]);
-    update.mockResolvedValueOnce([preference({reportEnabled: false}), null]);
+    update.mockResolvedValueOnce([preference({reportEmailsEnabled: false}), null]);
     renderReports();
 
     const checkbox = await screen.findByLabelText('Email reports');
@@ -118,7 +119,7 @@ describe('EmailReports', () => {
 
     fireEvent.click(checkbox);
 
-    await waitFor(() => expect(update).toHaveBeenCalledWith({reportEnabled: false}));
+    await waitFor(() => expect(update).toHaveBeenCalledWith({reportEmailsEnabled: false}));
     await waitFor(() => expect(checkbox).not.toBeChecked());
     expect(showSnackbar).toHaveBeenCalledWith({message: 'Email reports disabled.'});
   });
@@ -138,7 +139,7 @@ describe('EmailReports', () => {
   it('shows failure separately from the last successful delivery timestamp', async () => {
     get.mockResolvedValueOnce([
       preference({
-        reportEnabled: true,
+        reportEmailsEnabled: true,
         reportLastDeliveryAt: '2026-12-02T08:00:00.000Z',
         reportLastDeliveryStatus: 'failed',
       }),
@@ -199,7 +200,9 @@ describe('EmailReports', () => {
   });
 
   it('handles rejected requests and handles retry action', async () => {
-    update.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([preference({reportEnabled: true}), null]);
+    update
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([preference({reportEmailsEnabled: true}), null]);
     renderReports();
 
     const checkbox = await screen.findByLabelText('Email reports');
@@ -236,7 +239,7 @@ describe('EmailReports', () => {
   it('does not reuse a stale retry action after a successful toggle', async () => {
     update
       .mockResolvedValueOnce([null, new Error('offline')])
-      .mockResolvedValueOnce([preference({reportEnabled: true}), null]);
+      .mockResolvedValueOnce([preference({reportEmailsEnabled: true}), null]);
     renderReports();
 
     const checkbox = await screen.findByLabelText('Email reports');

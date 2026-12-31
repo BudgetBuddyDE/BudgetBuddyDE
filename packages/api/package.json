@@ -118,6 +118,11 @@
       "types": "./lib/types/schemas/applicationImport.schema.d.ts",
       "default": "./lib/types/schemas/applicationImport.schema.js"
     },
+    "./reports": {
+      "dev-source": "./src/reports.ts",
+      "types": "./lib/reports.d.ts",
+      "default": "./lib/reports.js"
+    },
     "./preference": {
       "dev-source": "./src/preference.ts",
       "types": "./lib/preference.d.ts",
@@ -170,6 +175,9 @@
       ],
       "applicationImport": [
         "./lib/types/schemas/applicationImport.schema.d.ts"
+      ],
+      "reports": [
+        "./lib/reports.d.ts"
       ],
       "preference": [
         "./lib/preference.d.ts"

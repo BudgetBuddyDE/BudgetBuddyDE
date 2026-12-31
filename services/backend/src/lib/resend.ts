@@ -105,7 +105,7 @@ class ResendManager {
       text: string;
       filename: string;
       attachment: Buffer;
-      unsubscribeUrl: string;
+      unsubscribeUrl?: string;
     },
     idempotencyKey: string,
   ): Promise<ServiceResponse<CreateEmailResponseSuccess>> {
@@ -116,10 +116,12 @@ class ResendManager {
         subject: content.subject,
         html: content.html,
         text: content.text,
-        headers: {
-          'List-Unsubscribe': `<${content.unsubscribeUrl}>`,
-          'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-        },
+        headers: content.unsubscribeUrl
+          ? {
+              'List-Unsubscribe': `<${content.unsubscribeUrl}>`,
+              'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+            }
+          : undefined,
         attachments: [
           {
             filename: content.filename,

@@ -6,6 +6,8 @@ import validateRequest from 'express-zod-safe';
 import z from 'zod';
 import {db} from '../db';
 import {applyBatchUpdates, createBatchSchema, hasAllOwnedIds, ownedIdsFinder, updateBatchSchema} from './batch';
+import {invalidateDomainMutation} from '../domain/cache';
+import {ownsPaymentReferences} from '../domain/paymentReferences';
 import {
   createRecurringPayment,
   getRecurringPayment,
@@ -19,7 +21,6 @@ import {
   updateRecurringPaymentSchema,
 } from '../domain/recurringPayment';
 import {executeDomain} from '../domain/response';
-import {invalidateUserCaches} from '../middleware/cache.middleware';
 import {ApiResponse, HTTPStatusCode} from '../models';
 import {createTransactionFromRecurringPayment} from '../utils/createTransactionFromRecurringPayment';
 
@@ -67,13 +68,7 @@ recurringPaymentRouter.post(
       return;
     }
 
-    const categoryIds = [...new Set(req.body.map(body => body.categoryId))];
-    const paymentMethodIds = [...new Set(req.body.map(body => body.paymentMethodId))];
-    const [categoriesOwned, paymentMethodsOwned] = await Promise.all([
-      hasAllOwnedIds(userId, categoryIds, ownedIdsFinder(db.query.categories)),
-      hasAllOwnedIds(userId, paymentMethodIds, ownedIdsFinder(db.query.paymentMethods)),
-    ]);
-    if (!categoriesOwned || !paymentMethodsOwned) {
+    if (!(await ownsPaymentReferences(userId, req.body))) {
       ApiResponse.builder()
         .withStatus(HTTPStatusCode.BAD_REQUEST)
         .withMessage('One or more referenced categories or payment methods are invalid')
@@ -119,16 +114,12 @@ recurringPaymentRouter.put(
 
     const updates = req.body.updates as Array<{id: string; data: z.infer<typeof RecurringPaymentSchemas.update>}>;
     const ids = updates.map(update => update.id);
-    const categoryIds = [
-      ...new Set(updates.flatMap(update => (update.data.categoryId ? [update.data.categoryId] : []))),
-    ];
-    const paymentMethodIds = [
-      ...new Set(updates.flatMap(update => (update.data.paymentMethodId ? [update.data.paymentMethodId] : []))),
-    ];
-    const [owned, categoriesOwned, paymentMethodsOwned] = await Promise.all([
+    const [owned, referencesOwned] = await Promise.all([
       hasAllOwnedIds(userId, ids, ownedIdsFinder(db.query.recurringPayments)),
-      hasAllOwnedIds(userId, categoryIds, ownedIdsFinder(db.query.categories)),
-      hasAllOwnedIds(userId, paymentMethodIds, ownedIdsFinder(db.query.paymentMethods)),
+      ownsPaymentReferences(
+        userId,
+        updates.map(update => update.data),
+      ),
     ]);
     if (!owned) {
       ApiResponse.builder()
@@ -137,7 +128,7 @@ recurringPaymentRouter.put(
         .buildAndSend(res);
       return;
     }
-    if (!categoriesOwned || !paymentMethodsOwned) {
+    if (!referencesOwned) {
       ApiResponse.builder()
         .withStatus(HTTPStatusCode.BAD_REQUEST)
         .withMessage('One or more referenced categories or payment methods are invalid')
@@ -261,7 +252,7 @@ recurringPaymentRouter.post(
 
     try {
       const createdTransaction = await createTransactionFromRecurringPayment(payment);
-      await invalidateUserCaches(userId, ['/api/transaction', '/api/budget', '/api/insights']);
+      await invalidateDomainMutation(userId, '/api/transaction');
       ApiResponse.builder()
         .withStatus(HTTPStatusCode.OK)
         .withMessage('Transaction created successfully')

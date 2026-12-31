@@ -1,7 +1,6 @@
 {
   "pages": [
     "getting-started",
-    "vite-plus-migration",
     "architecture",
     "workspaces",
     "database",
@@ -9,6 +8,7 @@
     "authentication",
     "api-and-mcp",
     "adding-a-feature",
+    "documentation",
     "...archive"
   ]
 }

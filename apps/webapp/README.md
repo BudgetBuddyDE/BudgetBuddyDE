@@ -1,53 +1,36 @@
-# Material UI - Next.js App Router example in TypeScript
+# `@budgetbuddyde/webapp`
 
-This is a [Next.js](https://nextjs.org/) project bootstrapped using [`create-next-app`](https://github.com/vercel/next.js/tree/HEAD/packages/create-next-app) with Material UI installed.
+The BudgetBuddyDE web app is a Next.js App Router application. It uses React 19, Material UI, and MUI X.
 
-## How to use
+## Quick start
 
-Download the example [or clone the repo](https://github.com/mui/material-ui):
-
-<!-- #target-branch-reference -->
+Start the backend services first. Then start the web app from the repository root:
 
 ```bash
-curl https://codeload.github.com/mui/material-ui/tar.gz/master | tar -xz --strip=2  material-ui-master/examples/material-ui-nextjs-ts
-cd material-ui-nextjs-ts
-```
-
-Install it and run:
-
-```bash
-pnpm install --frozen-lockfile
 pnpm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The web app is available at [http://localhost:3000](http://localhost:3000).
 
-or:
+Set `NEXT_PUBLIC_BACKEND_SERVICE_HOST` in `apps/webapp/.env` before the build. Next.js inlines this value at build time.
 
-<!-- #target-branch-reference -->
+## Key areas
 
-[![Edit on StackBlitz](https://developer.stackblitz.com/img/open_in_stackblitz.svg)](https://stackblitz.com/github/mui/material-ui/tree/master/examples/material-ui-nextjs-ts)
+- `src/app`: App Router routes, layouts, and route handlers.
+- `src/components`: domain UI grouped by area, such as transactions, budgets, and charts.
+- `src/lib`: frontend utilities and intent-based navigation.
+- `src/i18n`: locale configuration and messages for `en-US` and `de-DE`.
 
-[![Edit on CodeSandbox](https://codesandbox.io/static/img/play-codesandbox.svg)](https://codesandbox.io/p/sandbox/github/mui/material-ui/tree/master/examples/material-ui-nextjs-ts)
+## Tests
 
-## Learn more
+Web app tests use Testing Library and `happy-dom`. Configure shared doubles in `apps/webapp/src/test/mocks`.
 
-To learn more about this example:
+```bash
+pnpm --filter @budgetbuddyde/webapp test
+```
 
-<!-- #host-reference -->
+## Documentation
 
-- [Next.js documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Customizing Material UI](https://mui.com/material-ui/customization/how-to-customize/) - approaches to customizing Material UI.
-
-## What's next?
-
-<!-- #host-reference -->
-
-You now have a working example project.
-You can head back to the documentation and continue by browsing the [templates](https://mui.com/material-ui/getting-started/templates/) section.
-
-## Transaction attachment loading
-
-The transaction attachment dialog loads attachments incrementally in pages of 24. This keeps large transactions responsive by avoiding upfront rendering of every thumbnail and by only requesting signed URLs for the current page. Users can fetch additional pages with the "Load more attachments" action.
-
-The transaction table uses the backend-provided `attachmentCount` plus a small preview strip, so the table stays fast even when a transaction has many attachments.
+- [Getting started](https://docs.budget-buddy.de/users/getting-started)
+- [Workspaces](https://docs.budget-buddy.de/developers/workspaces)
+- [Adding a feature](https://docs.budget-buddy.de/developers/adding-a-feature)

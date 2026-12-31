@@ -25,6 +25,7 @@ const retryableFailures: TReportErrorCode[] = [
   'EXECUTION_LIMIT_EXCEEDED',
   'WORKBOOK_SIZE_LIMIT_EXCEEDED',
   'REPORT_CONFIG_MISSING',
+  'REPORT_FILE_MISSING',
 ];
 
 export interface IClaimedDelivery {
@@ -38,7 +39,8 @@ export interface IClaimedDelivery {
 /** Loads one keyset-paginated batch of enabled report users with their email. */
 export async function loadEnabledReportUsers(cursor: string | undefined, limit: number): Promise<IEnabledReportUser[]> {
   const conditions = [
-    eq(preferences.reportEnabled, true),
+    eq(preferences.reportsEnabled, true),
+    eq(preferences.reportEmailsEnabled, true),
     eq(preferences.reportConsentVersion, REPORT_CONSENT_VERSION),
   ];
   if (cursor !== undefined) conditions.push(gt(preferences.ownerId, cursor));
@@ -171,10 +173,15 @@ export async function claimDelivery(
 
 // Commit this barrier before contacting Resend. An expired lease cannot prove
 // that a request was rejected, even after the provider's idempotency window.
-export async function beginDispatch(ownerId: string, claim: Pick<IClaimedDelivery, 'id' | 'attemptCount'>, now: Date) {
+export async function beginDispatch(
+  ownerId: string,
+  claim: Pick<IClaimedDelivery, 'id' | 'attemptCount'>,
+  now: Date,
+  reportId?: string,
+) {
   const rows = await db
     .update(reportDeliveries)
-    .set({errorCode: 'DELIVERY_UNKNOWN', updatedAt: now})
+    .set({errorCode: 'DELIVERY_UNKNOWN', updatedAt: now, reportId})
     .where(
       and(
         eq(reportDeliveries.ownerId, ownerId),
@@ -257,14 +264,15 @@ export async function canDeliverReport(
 ): Promise<boolean> {
   if (!recipient.reportOptedInAt) return false;
   const [row] = await db
-    .select({reportEnabled: preferences.reportEnabled})
+    .select({reportEmailsEnabled: preferences.reportEmailsEnabled})
     .from(preferences)
     .innerJoin(user, eq(user.id, preferences.ownerId))
     .innerJoin(reportDeliveries, eq(reportDeliveries.ownerId, preferences.ownerId))
     .where(
       and(
         eq(preferences.ownerId, recipient.ownerId),
-        eq(preferences.reportEnabled, true),
+        eq(preferences.reportsEnabled, true),
+        eq(preferences.reportEmailsEnabled, true),
         eq(preferences.reportOptedInAt, recipient.reportOptedInAt),
         eq(preferences.reportConsentVersion, REPORT_CONSENT_VERSION),
         eq(user.emailVerified, true),
@@ -277,7 +285,7 @@ export async function canDeliverReport(
       ),
     )
     .limit(1);
-  return row?.reportEnabled === true;
+  return row?.reportEmailsEnabled === true;
 }
 
 /** Disables reports for an unsubscribe request and cancels pending deliveries. */
@@ -285,8 +293,8 @@ export async function unsubscribeReports(ownerId: string, now: Date, errorCode: 
   await db.transaction(async tx => {
     await tx
       .update(preferences)
-      .set({reportEnabled: false, reportOptedOutAt: now, reportForceRedeliveryAt: null, updatedAt: now})
-      .where(and(eq(preferences.ownerId, ownerId), eq(preferences.reportEnabled, true)));
+      .set({reportEmailsEnabled: false, reportOptedOutAt: now, reportForceRedeliveryAt: null, updatedAt: now})
+      .where(and(eq(preferences.ownerId, ownerId), eq(preferences.reportEmailsEnabled, true)));
     await tx
       .update(reportDeliveries)
       .set({status: 'failed', errorCode, updatedAt: now})

@@ -1,6 +1,6 @@
-import {crc32} from 'node:zlib';
 import {fromNodeHeaders} from 'better-auth/node';
 import type {RequestHandler} from 'express';
+import {writeStoredZip} from './lib/zip';
 import {HTTPStatusCode} from './models/HttpStatusCode';
 
 type TExportValue = string | number | boolean | Date | null;
@@ -62,50 +62,11 @@ const resourceFileNames: Record<TExportResource, string> = {
 };
 
 function createZip(files: Array<{name: string; content: string}>): Buffer {
-  const localFiles: Buffer[] = [];
-  const centralDirectory: Buffer[] = [];
-  let offset = 0;
-
-  for (const file of files) {
-    const name = Buffer.from(file.name, 'utf8');
-    const content = Buffer.from(file.content, 'utf8');
-    const checksum = crc32(content);
-    const localHeader = Buffer.alloc(30);
-    localHeader.writeUInt32LE(0x04034b50, 0);
-    localHeader.writeUInt16LE(20, 4);
-    localHeader.writeUInt16LE(0x0800, 6);
-    localHeader.writeUInt16LE(0, 8);
-    localHeader.writeUInt32LE(checksum, 14);
-    localHeader.writeUInt32LE(content.length, 18);
-    localHeader.writeUInt32LE(content.length, 22);
-    localHeader.writeUInt16LE(name.length, 26);
-
-    const centralHeader = Buffer.alloc(46);
-    centralHeader.writeUInt32LE(0x02014b50, 0);
-    centralHeader.writeUInt16LE(20, 4);
-    centralHeader.writeUInt16LE(20, 6);
-    centralHeader.writeUInt16LE(0x0800, 8);
-    centralHeader.writeUInt16LE(0, 10);
-    centralHeader.writeUInt32LE(checksum, 16);
-    centralHeader.writeUInt32LE(content.length, 20);
-    centralHeader.writeUInt32LE(content.length, 24);
-    centralHeader.writeUInt16LE(name.length, 28);
-    centralHeader.writeUInt32LE(offset, 42);
-
-    localFiles.push(localHeader, name, content);
-    centralDirectory.push(centralHeader, name);
-    offset += localHeader.length + name.length + content.length;
-  }
-
-  const centralDirectoryData = Buffer.concat(centralDirectory);
-  const endOfCentralDirectory = Buffer.alloc(22);
-  endOfCentralDirectory.writeUInt32LE(0x06054b50, 0);
-  endOfCentralDirectory.writeUInt16LE(files.length, 8);
-  endOfCentralDirectory.writeUInt16LE(files.length, 10);
-  endOfCentralDirectory.writeUInt32LE(centralDirectoryData.length, 12);
-  endOfCentralDirectory.writeUInt32LE(offset, 16);
-
-  return Buffer.concat([...localFiles, centralDirectoryData, endOfCentralDirectory]);
+  // Auth exports historically use zero timestamps in their ZIP metadata.
+  return writeStoredZip(
+    files.map(({name, content}) => ({name, content: Buffer.from(content, 'utf8')})),
+    null,
+  );
 }
 
 function serializeValue(value: TExportValue): string | number | boolean | null {

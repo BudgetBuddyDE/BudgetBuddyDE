@@ -13,10 +13,12 @@ const PRIVACY_POLICY_URL = 'https://budget-buddy.de/privacy';
 
 export const EmailReports = () => {
   const t = useTranslations('Reports');
+  const a = useTranslations('ReportArchive');
+  const [enabled, setEnabled] = React.useState(false);
   const locale = useLocalePreference();
   const {showSnackbar} = useSnackbarContext();
   const {isPending: isSessionPending, data: sessionData} = authClient.useSession();
-  const [reportEnabled, setReportEnabled] = React.useState(false);
+  const [reportEmailsEnabled, setEmailsEnabled] = React.useState(false);
   const [lastDeliveryAt, setLastDeliveryAt] = React.useState<string | null>(null);
   const [lastDeliveryStatus, setLastDeliveryStatus] = React.useState<'sent' | 'failed' | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -41,7 +43,8 @@ export const EmailReports = () => {
       const [result, error] = await apiClient.backend.preference.get({cache: 'no-store'});
       if (error) throw error;
       if (request !== revision.current) return;
-      setReportEnabled(result.data.reportEnabled);
+      setEnabled(result.data.reportsEnabled);
+      setEmailsEnabled(result.data.reportEmailsEnabled);
       setLastDeliveryAt(result.data.reportLastDeliveryAt);
       setLastDeliveryStatus(result.data.reportLastDeliveryStatus);
     } catch {
@@ -58,28 +61,37 @@ export const EmailReports = () => {
     };
   }, [load, sessionData?.user.id]);
 
-  async function handleToggle(nextEnabled: boolean) {
-    if (saving || (nextEnabled && !verified.current)) return;
+  async function handleToggle(nextEnabled: boolean, feature = false) {
+    if (saving || (!feature && nextEnabled && !verified.current)) return;
     const attempt = ++revision.current;
     setSaving(true);
     try {
-      const [result, error] = await apiClient.backend.preference.update({reportEnabled: nextEnabled});
+      const [result, error] = await apiClient.backend.preference.update(
+        feature ? {reportsEnabled: nextEnabled} : {reportEmailsEnabled: nextEnabled},
+      );
       if (error) throw error;
       if (attempt !== revision.current) return;
-      setReportEnabled(result.data.reportEnabled);
+      setEnabled(result.data.reportsEnabled);
+      setEmailsEnabled(result.data.reportEmailsEnabled);
       setLastDeliveryAt(result.data.reportLastDeliveryAt);
       setLastDeliveryStatus(result.data.reportLastDeliveryStatus);
-      showSnackbar({message: result.data.reportEnabled ? t('savedEnabled') : t('savedDisabled')});
+      showSnackbar({
+        message: feature
+          ? a(result.data.reportsEnabled ? 'enabled' : 'disabled')
+          : result.data.reportEmailsEnabled
+            ? t('savedEnabled')
+            : t('savedDisabled'),
+      });
     } catch {
       if (attempt !== revision.current) return;
       showSnackbar({
-        message: t('saveError'),
+        message: feature ? a('saveFailure') : t('saveError'),
         action: (
           <Button
             color="inherit"
             size="small"
             onClick={() => {
-              if (attempt === revision.current) void handleToggle(nextEnabled);
+              if (attempt === revision.current) void handleToggle(nextEnabled, feature);
             }}
           >
             {t('retry')}
@@ -106,7 +118,7 @@ export const EmailReports = () => {
       <Card.Header>
         <Box sx={{minWidth: 0}}>
           <Card.Title>{t('title')}</Card.Title>
-          <Card.Subtitle>{t('description')}</Card.Subtitle>
+          <Card.Subtitle>{a('settingsDescription')}</Card.Subtitle>
         </Box>
       </Card.Header>
       <Card.Body>
@@ -139,8 +151,24 @@ export const EmailReports = () => {
               <FormControlLabel
                 control={
                   <Checkbox
-                    checked={reportEnabled}
-                    disabled={saving || (!emailVerified && !reportEnabled)}
+                    checked={enabled}
+                    disabled={saving}
+                    onChange={event => void handleToggle(event.target.checked, true)}
+                  />
+                }
+                label={a('feature')}
+              />
+              {enabled && (
+                <Typography variant="body2" color="text.secondary">
+                  {a('disableText')}
+                </Typography>
+              )}
+              <Link href="/reports">{a('view')}</Link>
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={reportEmailsEnabled}
+                    disabled={!enabled || saving || (!emailVerified && !reportEmailsEnabled)}
                     onChange={event => void handleToggle(event.target.checked)}
                     slotProps={{input: {'aria-describedby': consentDescriptionId}}}
                   />

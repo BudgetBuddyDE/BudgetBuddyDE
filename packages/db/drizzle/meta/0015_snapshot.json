@@ -1,5 +1,5 @@
 {
-  "id": "c61d974e-b51c-440e-99bc-1a8887ebcbb8",
+  "id": "e480db24-cf6b-45a0-90be-82004e7fa003",
   "prevId": "4deffba3-07b8-44de-9bcf-44ddbef67792",
   "version": "7",
   "dialect": "postgresql",
@@ -1644,6 +1644,40 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "budgetbuddy_backend.attachment_preview_backfill": {
+      "name": "attachment_preview_backfill",
+      "schema": "budgetbuddy_backend",
+      "columns": {
+        "attachment_id": {
+          "name": "attachment_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "attachment_preview_backfill_attachment_id_attachment_attachment_id_fk": {
+          "name": "attachment_preview_backfill_attachment_id_attachment_attachment_id_fk",
+          "tableFrom": "attachment_preview_backfill",
+          "tableTo": "attachment",
+          "schemaTo": "budgetbuddy_backend",
+          "columnsFrom": [
+            "attachment_id"
+          ],
+          "columnsTo": [
+            "attachment_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "budgetbuddy_backend.attachment": {
       "name": "attachment",
       "schema": "budgetbuddy_backend",
@@ -1677,6 +1711,12 @@
           "type": "varchar(128)",
           "primaryKey": false,
           "notNull": true
+        },
+        "preview_location": {
+          "name": "preview_location",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "location": {
           "name": "location",
@@ -2131,49 +2171,6 @@
           "notNull": true,
           "default": "'EUR'"
         },
-        "report_enabled": {
-          "name": "report_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "report_opted_in_at": {
-          "name": "report_opted_in_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "report_opted_out_at": {
-          "name": "report_opted_out_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "report_consent_version": {
-          "name": "report_consent_version",
-          "type": "varchar(32)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "report_force_redelivery_at": {
-          "name": "report_force_redelivery_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "report_last_delivery_at": {
-          "name": "report_last_delivery_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "report_last_delivery_status": {
-          "name": "report_last_delivery_status",
-          "type": "varchar(16)",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2506,168 +2503,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "budgetbuddy_backend.report_delivery": {
-      "name": "report_delivery",
-      "schema": "budgetbuddy_backend",
-      "columns": {
-        "report_delivery_id": {
-          "name": "report_delivery_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "owner_id": {
-          "name": "owner_id",
-          "type": "varchar",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "period_key": {
-          "name": "period_key",
-          "type": "varchar(7)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "content_hash": {
-          "name": "content_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "delivery_key": {
-          "name": "delivery_key",
-          "type": "varchar",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "forced": {
-          "name": "forced",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "force_requested_at": {
-          "name": "force_requested_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "report_delivery_status",
-          "typeSchema": "budgetbuddy_backend",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "attempt_count": {
-          "name": "attempt_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "resend_message_id": {
-          "name": "resend_message_id",
-          "type": "varchar(128)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "error_code": {
-          "name": "error_code",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "sent_at": {
-          "name": "sent_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "report_delivery_delivery_key_idx": {
-          "name": "report_delivery_delivery_key_idx",
-          "columns": [
-            {
-              "expression": "delivery_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "report_delivery_owner_period_sent_at_idx": {
-          "name": "report_delivery_owner_period_sent_at_idx",
-          "columns": [
-            {
-              "expression": "owner_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "period_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "sent_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "report_delivery_owner_id_user_id_fk": {
-          "name": "report_delivery_owner_id_user_id_fk",
-          "tableFrom": "report_delivery",
-          "tableTo": "user",
-          "schemaTo": "budgetbuddy_auth",
-          "columnsFrom": [
-            "owner_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "budgetbuddy_backend.transaction_attachment": {
       "name": "transaction_attachment",
       "schema": "budgetbuddy_backend",
@@ -2949,15 +2784,6 @@
         "monthly",
         "quarterly",
         "yearly"
-      ]
-    },
-    "budgetbuddy_backend.report_delivery_status": {
-      "name": "report_delivery_status",
-      "schema": "budgetbuddy_backend",
-      "values": [
-        "pending",
-        "sent",
-        "failed"
       ]
     }
   },

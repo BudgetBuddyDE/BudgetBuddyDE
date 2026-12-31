@@ -13,7 +13,12 @@ import {ApiResponse, HTTPStatusCode} from '../models';
 const updateSchema = UpdatePreferencePayload;
 
 function hasConsent(row: typeof preferences.$inferSelect) {
-  return row.reportEnabled && row.reportConsentVersion === REPORT_CONSENT_VERSION && !!row.reportOptedInAt;
+  return (
+    row.reportsEnabled &&
+    row.reportEmailsEnabled &&
+    row.reportConsentVersion === REPORT_CONSENT_VERSION &&
+    !!row.reportOptedInAt
+  );
 }
 
 /** Projects a preference row onto the public API contract, excluding operator-only fields. */
@@ -24,7 +29,8 @@ function toPublicPreference(preference: typeof preferences.$inferSelect) {
     language: preference.language,
     timeZone: preference.timeZone,
     currency: preference.currency,
-    reportEnabled: hasConsent(preference),
+    reportsEnabled: preference.reportsEnabled,
+    reportEmailsEnabled: hasConsent(preference),
     reportOptedInAt: preference.reportOptedInAt,
     reportOptedOutAt: preference.reportOptedOutAt,
     reportLastDeliveryAt: preference.reportLastDeliveryAt,
@@ -75,7 +81,10 @@ export async function update(userId: string, input: unknown) {
     const updateData: Partial<typeof preferences.$inferInsert> = {...parsed.data, updatedAt: now};
     let disabling = false;
 
-    const requested = parsed.data.reportEnabled;
+    const enabled = parsed.data.reportsEnabled ?? current.reportsEnabled;
+    if (!enabled && parsed.data.reportEmailsEnabled) return 'disabled' as const;
+    if (!enabled) updateData.reportEmailsEnabled = false;
+    const requested = updateData.reportEmailsEnabled;
     if (requested && !hasConsent(current)) {
       const [account] = await tx
         .select({emailVerified: user.emailVerified})
@@ -87,7 +96,7 @@ export async function update(userId: string, input: unknown) {
       }
       updateData.reportOptedInAt = now;
       updateData.reportConsentVersion = REPORT_CONSENT_VERSION;
-    } else if (requested === false && current.reportEnabled) {
+    } else if (requested === false && current.reportEmailsEnabled) {
       updateData.reportOptedOutAt = now;
       updateData.reportForceRedeliveryAt = null;
       disabling = true;
@@ -112,12 +121,16 @@ export async function update(userId: string, input: unknown) {
 
     return saved;
   });
+  if (updated === 'disabled')
+    return normalizeResponse(
+      ApiResponse.builder().withStatus(HTTPStatusCode.BAD_REQUEST).withMessage('Enable reports first').build(),
+    );
   if (!updated)
     return normalizeResponse(
       ApiResponse.builder()
         .withStatus(HTTPStatusCode.BAD_REQUEST)
         .withMessage('A verified email address is required to enable email reports')
-        .withData([{path: ['reportEnabled'], message: 'Email address must be verified'}])
+        .withData([{path: ['reportEmailsEnabled'], message: 'Email address must be verified'}])
         .build(),
     );
   await invalidateDomainMutation(userId, '/api/preference');

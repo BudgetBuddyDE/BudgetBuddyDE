@@ -9,6 +9,7 @@ import {McpService} from './services/mcp.service';
 import {PaymentMethodService} from './services/paymentMethod.service';
 import {PreferenceService} from './services/preference.service';
 import {RecurringPaymentService} from './services/recurringPayment.service';
+import {ReportsService} from './services/reports.service';
 import {TransactionService} from './services/transaction.service';
 
 export class Api {
@@ -22,6 +23,7 @@ export class Api {
     attachment: AttachmentService;
     category: CategoryService;
     paymentMethod: PaymentMethodService;
+    reports: ReportsService;
     preference: PreferenceService;
     transaction: TransactionService;
     recurringPayment: RecurringPaymentService;
@@ -48,6 +50,7 @@ export class Api {
         '/api/paymentMethod',
         logger.child({module: 'PaymentMethodService'}),
       ),
+      reports: new ReportsService(backendHost, '/api/reports', logger.child({module: 'ReportsService'})),
       preference: new PreferenceService(backendHost, logger.child({module: 'PreferenceService'})),
       transaction: new TransactionService(
         backendHost,

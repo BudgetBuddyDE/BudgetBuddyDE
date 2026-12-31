@@ -1,1 +1,0 @@
-CREATE INDEX "preference_report_enabled_owner_idx" ON "budgetbuddy_backend"."preference" USING btree ("owner_id") WHERE "budgetbuddy_backend"."preference"."report_enabled" = true;

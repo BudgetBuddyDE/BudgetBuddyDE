@@ -6,6 +6,18 @@ import type {IReportPeriod} from './types';
 export function getPreviousMonthPeriod(now: Date, timeZone: string): IReportPeriod {
   const zonedNow = toZonedTime(now, timeZone);
   const previousMonth = subMonths(zonedNow, 1);
+  return monthPeriod(previousMonth, timeZone);
+}
+
+export function selectedMonthPeriod(key: string, timeZone: string) {
+  const date = new Date(2000, 0, 1, 12);
+  date.setFullYear(Number(key.slice(0, 4)), Number(key.slice(5)) - 1, 1);
+  return monthPeriod(date, timeZone);
+}
+export function currentMonth(now: Date, timeZone: string) {
+  return format(toZonedTime(now, timeZone), 'yyyy-MM');
+}
+function monthPeriod(previousMonth: Date, timeZone: string): IReportPeriod {
   const monthStart = startOfMonth(previousMonth);
   const monthEnd = endOfMonth(previousMonth);
   return {

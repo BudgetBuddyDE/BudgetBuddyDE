@@ -1,10 +1,12 @@
 ---
 title: Troubleshooting
-description: Common problems and their fixes.
+description: Common problems and their solutions.
 icon: Wrench
 ---
 
-## The service does not start
+Use this page to solve common problems with a self-hosted instance.
+
+## A service does not start
 
 The services log a clear error when a required variable is missing, for example:
 
@@ -12,58 +14,88 @@ The services log a clear error when a required variable is missing, for example:
 EnvironmentNotSetError: RESEND_API_KEY
 ```
 
-Check the matching workspace `.env` against [Configuration](/self-hosting/configuration). Services only read their own `.env` file, not a shared one.
+Compare the workspace `.env` file with the [configuration reference](/self-hosting/configuration). Each service reads only its own `.env` file. It does not read a shared file.
 
 ## Sign-in fails or sessions are lost
 
-- **HTTP instead of HTTPS in production:** production cookies are `Secure` and `SameSite=None`; browsers reject them over plain HTTP. Use TLS.
-- **Wrong `TRUSTED_ORIGINS`:** the backend only accepts the origins listed there. Include the exact web app origin, including scheme and port.
-- **Custom domain:** production cross-subdomain cookies are preset to `.budget-buddy.de`. Change the domain in `services/backend/src/auth.ts` for your own domain. See [Production](/self-hosting/production#important-cookie-domain).
-- **Web app cannot reach authentication:** it uses `/api/auth/*` on the browser-facing URL from `NEXT_PUBLIC_BACKEND_SERVICE_HOST`. After changing it, rebuild the web app; the value is inlined at build time.
+- **HTTP instead of HTTPS in production:** Production cookies are `Secure` and `SameSite=None`. Browsers reject them over plain HTTP. Use TLS.
+- **Wrong `TRUSTED_ORIGINS`:** The backend accepts only the origins in this variable. Include the exact web app origin, including the scheme and port.
+- **Custom domain:** Production cross-subdomain cookies use `.budget-buddy.de`. Change the domain in `services/backend/src/auth.ts` for your domain. See [Cookie domain](/self-hosting/production#cookie-domain).
+- **The web app cannot reach authentication:** The web app sends auth requests to `/api/auth/*` on the browser-facing URL from `NEXT_PUBLIC_BACKEND_SERVICE_HOST`. After you change this value, rebuild the web app. Next.js inlines the value at build time.
 
 ## OAuth login fails
 
-The redirect URI registered with GitHub or Google must match your public auth URL exactly: `https://backend.example.com/api/auth/callback/github` (or `/google`). Also make sure both the client ID and secret are set, because a provider is only enabled when both are present.
+The redirect URI registered with GitHub or Google MUST match your public backend URL exactly:
 
-## Backend returns 401 for every request
+- `https://backend.example.com/api/auth/callback/github`
+- `https://backend.example.com/api/auth/callback/google`
 
-The backend validates sessions locally with Better Auth. Check that the cookie is sent to the backend origin, `AUTH_SECRET` matches the previous deployment, and `AUTH_REDIS_URL` / `AUTH_REDIS_DB` still point to the old session store. API-key callers must send `x-api-key`. See [Updating](/self-hosting/updating#integrated-authentication-cutover).
+Also check that the client ID and client secret are both set. A provider is enabled only when both values are present.
+
+## The backend returns 401 for every request
+
+The backend validates sessions locally with Better Auth. Check these items:
+
+- The browser sends the cookie to the backend origin.
+- `AUTH_SECRET` matches the previous deployment.
+- `AUTH_REDIS_URL` and `AUTH_REDIS_DB` point to the previous session store.
+- API-key callers send the key in the `x-api-key` header.
+
+See [Integrated authentication cutover](/self-hosting/updating#integrated-authentication-cutover).
 
 ## Attachments fail
 
-`Object storage is not configured. Set AWS_ENDPOINT_URL, ...` means at least one of the five `AWS_*` variables is missing. All five must be set. If uploads fail despite the configuration, verify the bucket name, credentials, and that your storage supports virtual-hosted-style addressing.
+The error `Object storage is not configured. Set AWS_ENDPOINT_URL, ...` means that at least one of the five `AWS_*` variables is missing. Set all five variables.
+
+If uploads still fail, check these items:
+
+- The bucket name is correct.
+- The credentials are valid.
+- The storage supports virtual-hosted-style addressing.
 
 ## Emails are not delivered
 
-The backend requires `RESEND_API_KEY`. Verify the key and that your sending domain is verified in Resend. Without working email delivery, users cannot reset passwords, change emails, or delete accounts.
+The backend requires `RESEND_API_KEY`. Check the key and confirm that your sending domain is verified in Resend. Without working email delivery, users cannot reset passwords, change email addresses, or delete accounts.
 
 ## The app is slow or the cache seems inactive
 
-Redis is optional. When `REDIS_URL` is not set, the backend response cache and domain rate limiting are disabled. Auth uses the independent `AUTH_REDIS_URL`: without it, sessions are stored in PostgreSQL. Auth HTTP rate limits can use either auth Redis or cache Redis and are disabled if neither URL is configured. Configure the respective Redis connection to enable these capabilities.
+Redis is optional.
+
+- Without `REDIS_URL`, the backend response cache and domain rate limiting are disabled.
+- Without `AUTH_REDIS_URL`, sessions are stored in PostgreSQL.
+- Auth HTTP rate limits use auth Redis or cache Redis. They are disabled when neither URL is set.
+
+Configure the applicable Redis connection to enable these features.
 
 ## Recurring payments are not created
 
-- The backend must be running; the job executes once per day at 01:30 in the configured `TIMEZONE`.
-- Paused recurring payments are skipped by design.
-- Only occurrences scheduled for **today** in that timezone are processed. Missed days are not caught up, including after downtime or unpausing.
-- Already executed occurrences are counted as **skipped**, not failed. Editing or deleting their transactions does not make them executable again. Changing payment details does not reset protection either.
-- **Failed** bookings leave no execution record and can be tried again by another job run on the same day. No extra retry runs are scheduled; the next day does not retry that occurrence.
-- The occurrences view is only a projection of the current schedule, not proof that a transaction was created. Check transactions and backend logs for actual results.
-- Protection starts at the coordinated [idempotency cutover](/self-hosting/updating#recurring-payment-idempotency-cutover). Mixed old/new backend versions or an application-data restore into a new database do not preserve the guarantee.
+- The backend MUST be running. The job runs once per day at 01:30 in the configured `TIMEZONE`.
+- The job skips paused recurring payments.
+- The job processes only occurrences scheduled for **today** in that timezone. It does not catch up missed days after downtime or after you unpause a payment.
+- The job counts executed occurrences as **skipped**, not as failed. Editing or deleting their transactions does not make them executable again. Changing payment details does not reset this protection.
+- **Failed** bookings leave no execution record. A later job run on the same day can try them again. The job schedules no extra retry run, and the next day does not retry the missed occurrence.
+- The occurrences view shows a projection of the current schedule. It does not prove that a transaction exists. Check transactions and backend logs for actual results.
+- Protection starts at the coordinated [idempotency cutover](/self-hosting/updating#recurring-payment-idempotency-cutover). Mixed old and new backend versions or an application-data restore into a new database do not preserve the guarantee.
 
 ## "relation does not exist" errors
 
-Migrations were not applied. Run:
+The database migrations are not applied. Run:
 
 ```bash
 pnpm --filter @budgetbuddyde/db run db:migrate
 ```
 
-The command reads `DATABASE_URL` from `packages/db/.env`; make sure it points to the same database the backend uses.
+The command reads `DATABASE_URL` from `packages/db/.env`. Make sure that the value points to the same database as the backend `DATABASE_URL`.
 
 ## Still stuck?
 
-- Check the service logs first; each service logs configuration, requests, and job runs.
-- Health endpoints: web app `/api/health` and separate backend and MCP `/health` endpoints.
-- Check MCP URL and issuer, the shared service secret and an active grant or key for `401`. For `403`, check granted scopes and the MCP server’s `TRUSTED_ORIGINS`.
+- Check the service logs. Each service logs configuration, requests, and job runs.
+- Check the health endpoints: `/api/health` on the web app and `/health` on the backend and MCP service.
+- For `401` responses from MCP, check the MCP URL and issuer, the shared service secret, and the active grant or API key.
+- For `403` responses, check the granted scopes and the MCP `TRUSTED_ORIGINS`.
 - Search or open an issue on [GitHub](https://github.com/BudgetBuddyDE/BudgetBuddyDE/issues).
+
+## Related pages
+
+- [Configuration](/self-hosting/configuration)
+- [Updating](/self-hosting/updating)
