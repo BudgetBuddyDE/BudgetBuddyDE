@@ -104,6 +104,27 @@ Production HTTP rate limits use Redis. Auth HTTP limits use `AUTH_REDIS_URL` whe
 
 Paged entity lists live in Redux Toolkit slices for transactions, categories, payment methods, recurring payments, and budgets. Component-only state, such as open dialogs, stays local. Server route pages parse URL and search filters, prefetch selected data, and pass it to client components. Domain mutations refresh Redux state. Better Auth uses `authClient.ts` and local API-key table state.
 
+## Report archive
+
+The authenticated `/api/reports` router checks the account and its `reportsEnabled` preference before serving month groups, accepting a job, returning its status or signing a download. The public unsubscribe route remains separate. Only `reportEmailsEnabled` with valid consent permits scheduled deliveries.
+
+Manual requests use a client request ID. PostgreSQL workers claim queued or expired jobs with row locks and an attempt counter. Both the monthly job and manual requests reserve one version per owner, month and content hash before rendering. The workbook is uploaded to `{userId}/reports/{YYYY-MM}/{id}.xlsx` before publication. The version number and the original totals are stored in PostgreSQL. Jobs reuse existing content without changing its origin. Manual mail results belong to the job and never suppress a scheduled delivery.
+
+## Monthly email reports
+
+The backend schedules a daily report job (`0 2 * * *` in `config.timezone`) when `REPORT_EMAILS_ENABLED=true`. It evaluates the last completed calendar month in each enabled user's time zone and never sends reports for months that ended before the latest opt-in.
+
+- Enabled users and their report data are loaded in keyset-paginated batches with owner-scoped set-based queries. Concurrency limits for data loading, workbook generation, and email delivery are configurable.
+- The deterministic report dataset is hashed with SHA-256 using canonical JSON. Volatile values such as generation time, Resend metadata, delivery IDs, and styling are excluded.
+- Delivered reports and idempotency keys live in `budgetbuddy_backend.report_delivery`. Normal delivery keys are `owner_id:period_key:content_hash`; forced redeliveries use `owner_id:period_key:force:<force_requested_at>`.
+- The job sends a report only on first delivery, when the content hash changes for the evaluated month, or when `report_force_redelivery_at` is set. Unchanged reports skip workbook generation and email delivery. Successful forced sends clear the matching timestamp.
+- Delivery rows are reserved with short atomic `INSERT ... ON CONFLICT DO NOTHING` statements and `UPDATE ... RETURNING` claims, without holding a database transaction during workbook generation or email delivery. A worker can reclaim a pending reservation after 15 minutes by default, provided dispatch has not started. Before contacting Resend, the worker commits a `DELIVERY_UNKNOWN` marker. Only one worker can make this transition. The worker retries the local success transaction up to three times in total. It saves the provider ID, updates the last delivery and clears a matching force request atomically.
+- Rate limits and explicit service unavailability allow another attempt on a scheduled run after an exponential delay of 1 to 64 hours. Permanent rejections (`DELIVERY_REJECTED`) and uncertain outcomes (`DELIVERY_UNKNOWN`) block automatic retries for that key. A crash between marking dispatch and contacting Resend can therefore leave a report unsent. Check Resend's activity for the recipient and period before requesting a forced delivery. Leave the marker in place if acceptance cannot be ruled out.
+- A failed dataset batch counts all eligible recipients in that batch as failures. Processing resumes at the next owner. A failure to load the next page of owners stops the run and increments the failure count.
+- CPU-heavy Excel workbook generation runs in `exceljs` inside a reusable, bounded `worker_threads` pool. Reports are limited to 10,000 transactions, 10,000 execution rows, and a 10 MB workbook; exceeding a limit marks the delivery failed without sending a partial workbook.
+- Emails go through Resend with the workbook attachment, a deterministic idempotency key derived from the delivery key, and `List-Unsubscribe` / `List-Unsubscribe-Post` headers. The signed unsubscribe token uses `REPORT_UNSUBSCRIBE_SECRET`, has no short expiry, and is handled by `POST /api/report/unsubscribe` outside domain authentication. `GET` redirects to the report settings.
+- Logs include delivery ID, owner pseudonym, period key, status, duration, row counts, and sanitized error codes. Failures include the numeric upstream status when available. Free-form provider and exception messages are discarded. Logs never contain amounts, receivers, information text, raw user IDs, or the workbook.
+
 ## Related pages
 
 - [Workspaces](/developers/workspaces)

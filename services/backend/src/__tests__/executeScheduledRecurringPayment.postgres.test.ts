@@ -413,7 +413,7 @@ describe.skipIf(!connectionString)('scheduled recurring payments against Postgre
     }
     expect(cleanup).toHaveBeenCalledOnce();
     expect(await database.select().from(attachments).where(eq(attachments.id, file.id))).toHaveLength(0);
-    expect(cleanup).toHaveBeenCalledWith([{id: file.id, location}]);
+    expect(cleanup).toHaveBeenCalledWith([{id: file.id, location, previewLocation: null}]);
   });
   it('keeps manual extra bookings independent before and after automatic execution', async () => {
     const payment = await createPayment();

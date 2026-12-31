@@ -39,6 +39,41 @@ describe('Api', () => {
     );
     expect(send.mock.calls[0][1].headers.get('authorization')).toBe('Basic ' + btoa('budgetbuddy-mcp:secret'));
   });
+  it('requests a report once and retrieves a fresh status and download URL with credentials', async () => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    const input = {periodKey: '2025-12', requestId: id, sendEmail: false};
+    const job = {
+      id,
+      periodKey: input.periodKey,
+      status: 'queued',
+      reportId: null,
+      reused: false,
+      errorCode: null,
+      mailStatus: null,
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({status: 202, data: job}, {status: 202}))
+      .mockResolvedValueOnce(Response.json({status: 200, data: job}))
+      .mockResolvedValueOnce(Response.json({status: 200, data: {url: 'https://storage.example/file'}}))
+      .mockResolvedValueOnce(Response.json({status: 200, data: {versions: [], jobs: [], next: null}}));
+    vi.stubGlobal('fetch', fetchMock);
+    const base = 'https://backend.example/api/reports';
+    const reports = new Api('https://backend.example').backend.reports;
+    expect((await reports.create(input))[0]?.data).toEqual(job);
+    expect((await reports.job(id))[0]?.data).toEqual(job);
+    expect((await reports.download(id))[0]?.data.url).toBe('https://storage.example/file');
+    expect((await reports.list('2025-12'))[0]?.data.jobs).toEqual([]);
+    const read = {method: 'GET', cache: 'no-store', credentials: 'include'};
+    expect(fetchMock).toHaveBeenCalledWith(
+      base,
+      expect.objectContaining({...read, method: 'POST', body: JSON.stringify(input)}),
+    );
+    for (const suffix of ['/jobs/' + id, '/' + id + '/download', '?before=2025-12']) {
+      expect(fetchMock).toHaveBeenCalledWith(base + suffix, expect.objectContaining(read));
+    }
+  });
+
   it('injects child loggers into every API service', () => {
     const logger: Logger = {
       trace: vi.fn(),
@@ -52,7 +87,7 @@ describe('Api', () => {
 
     new Api('https://backend.example', logger);
 
-    expect(child).toHaveBeenCalledTimes(11);
+    expect(child).toHaveBeenCalledTimes(12);
     expect(child).toHaveBeenCalledWith({module: 'McpService'});
     expect(child).toHaveBeenCalledWith({module: 'AuthDataExportService'});
     expect(child).toHaveBeenCalledWith({module: 'ApplicationDataService'});
@@ -64,5 +99,6 @@ describe('Api', () => {
     expect(child).toHaveBeenCalledWith({module: 'BudgetService'});
     expect(child).toHaveBeenCalledWith({module: 'InsightsService'});
     expect(child).toHaveBeenCalledWith({module: 'PreferenceService'});
+    expect(child).toHaveBeenCalledWith({module: 'ReportsService'});
   });
 });

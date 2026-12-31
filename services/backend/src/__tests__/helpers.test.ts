@@ -1,7 +1,7 @@
 import {categories} from '@budgetbuddyde/db/backend';
 import {PgDialect} from 'drizzle-orm/pg-core';
 import {z} from 'zod';
-import {mapWithConcurrency, mapWithConcurrencySettled} from '../lib/concurrency';
+import {createLimiter, mapWithConcurrency, mapWithConcurrencySettled} from '../lib/concurrency';
 import {assembleFilter} from '../router/assembleFilter';
 import {paginationFields, paginationWindow, refinePagination} from '../router/pagination';
 
@@ -125,4 +125,31 @@ describe('bounded concurrency', () => {
       {status: 'fulfilled', value: 3},
     ]);
   });
+});
+
+it('bounds tasks with a reusable limiter and releases slots after failures', async () => {
+  const limit = createLimiter(1);
+  let active = 0;
+  let peak = 0;
+  const run = () =>
+    limit(async () => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await Promise.resolve();
+      active -= 1;
+      return 'ok';
+    });
+  await expect(
+    Promise.all([
+      run(),
+      run(),
+      limit(async () => {
+        throw new Error('fail');
+      }),
+    ]),
+  ).rejects.toThrow('fail');
+  expect(peak).toBe(1);
+  await expect(limit(async () => 'after')).resolves.toBe('after');
+  const unlimited = createLimiter(0);
+  await expect(unlimited(async () => 'zero')).resolves.toBe('zero');
 });

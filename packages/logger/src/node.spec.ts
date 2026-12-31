@@ -144,4 +144,48 @@ describe('service outputs', () => {
     expect(records[1]).not.toHaveProperty('requiredScope');
     expect(records[1]).not.toHaveProperty('scopes');
   });
+
+  it('forwards allowlisted report job metadata and drops arbitrary fields', () => {
+    const records = capture();
+    const logger = createServiceLogger({service: 'test', version: '1', runtime: 'production'}, 'debug');
+    logger.info('Report delivery completed', {
+      deliveryId: '11111111-1111-4111-8111-111111111111',
+      periodKey: '2026-11',
+      status: 'sent',
+      errorCode: 'EMAIL_DELIVERY_FAILED',
+      transactionCount: 12,
+      executionCount: 3,
+      durationMs: 45,
+      ownerId: 'raw-user-id',
+      email: 'ada@example.com',
+      amount: 123.45,
+    });
+    expect(records[0]).toMatchObject({
+      deliveryId: '11111111-1111-4111-8111-111111111111',
+      periodKey: '2026-11',
+      status: 'sent',
+      errorCode: 'EMAIL_DELIVERY_FAILED',
+      transactionCount: 12,
+      executionCount: 3,
+      durationMs: 45,
+    });
+    expect(records[0]).not.toHaveProperty('ownerId');
+    expect(records[0]).not.toHaveProperty('email');
+    expect(records[0]).not.toHaveProperty('amount');
+    vi.restoreAllMocks();
+  });
+
+  it('drops free-form error messages and forwards the upstream status', () => {
+    const records = capture();
+    const logger = createServiceLogger({service: 'test', version: '1', runtime: 'production'}, 'debug');
+    logger.warn('Report delivery failed', {
+      errorCode: 'EMAIL_DELIVERY_FAILED',
+      errorMessage: 'Failed for demoOwner123 paying DemoShop 47.11 EUR ada@example.com',
+      upstreamStatus: 403,
+    });
+    expect(records[0]).toMatchObject({errorCode: 'EMAIL_DELIVERY_FAILED', upstreamStatus: 403});
+    expect(records[0]).not.toHaveProperty('errorMessage');
+    expect(JSON.stringify(records)).not.toContain('DemoShop');
+    vi.restoreAllMocks();
+  });
 });

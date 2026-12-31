@@ -1,3 +1,4 @@
+import AssessmentOutlined from '@mui/icons-material/AssessmentOutlined';
 import {DashboardViewIconMapping} from '@/app/(dashboard)/dashboard/DashboardNavigation';
 import {EntityIcon} from '@/lib/ibn';
 
@@ -32,4 +33,5 @@ export const DrawerLinks = [
     path: '/attachments',
     icon: <EntityIcon entity="attachment" />,
   },
+  {text: 'reports', path: '/reports', icon: <AssessmentOutlined />},
 ].filter(Boolean);

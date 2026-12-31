@@ -2,7 +2,11 @@ import {beforeEach, describe, expect, it, vi} from 'vite-plus/test';
 
 const mocks = vi.hoisted(() => ({
   send: vi.fn(),
-  config: {runtime: 'development', email: {resendApiKey: 'test-api-key'}},
+  config: {
+    runtime: 'development',
+    email: {resendApiKey: 'test-api-key'},
+    reports: {from: 'Reports <reports@example.test>'},
+  },
   create: vi.fn(),
 }));
 vi.mock('../config', () => ({config: mocks.config}));
@@ -68,5 +72,58 @@ describe('Resend mail delivery', () => {
     const {resendManager} = await import('./resend');
     await resendManager.sendVerificationEmail('ada@example.com', 'https://app/verify');
     expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({from: 'System <auth@mail.budget-buddy.de>'}));
+  });
+
+  it('sends report workbooks with attachment, unsubscribe headers and idempotency key', async () => {
+    const {resendManager} = await import('./resend');
+    const attachment = Buffer.from('workbook');
+    const result = await resendManager.sendReportEmail(
+      'ada@example.com',
+      {
+        subject: 'Your BudgetBuddy report',
+        html: '<p>Hello</p>',
+        text: 'Hello',
+        filename: 'budgetbuddy-report-2026-11-01_2026-11-30.xlsx',
+        attachment,
+        unsubscribeUrl: 'https://api.example/api/report/unsubscribe?token=abc',
+      },
+      'idempotency-key',
+    );
+    expect(result).toEqual([{id: 'mail-id'}, null]);
+    expect(mocks.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: 'Reports <reports@example.test>',
+        to: ['ada@example.com'],
+        subject: 'Your BudgetBuddy report',
+        headers: {
+          'List-Unsubscribe': '<https://api.example/api/report/unsubscribe?token=abc>',
+          'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+        },
+        attachments: [
+          {
+            filename: 'budgetbuddy-report-2026-11-01_2026-11-30.xlsx',
+            content: attachment,
+            contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          },
+        ],
+      }),
+      {idempotencyKey: 'idempotency-key'},
+    );
+    const error = {message: 'Rate limited', name: 'rate_limit_exceeded'};
+    mocks.send.mockResolvedValueOnce({data: null, error});
+    expect(
+      await resendManager.sendReportEmail(
+        'ada@example.com',
+        {
+          subject: 'S',
+          html: 'H',
+          text: 'T',
+          filename: 'f.xlsx',
+          attachment,
+          unsubscribeUrl: 'https://api.example/u',
+        },
+        'key',
+      ),
+    ).toEqual([null, error]);
   });
 });

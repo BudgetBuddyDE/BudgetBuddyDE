@@ -4,11 +4,13 @@ import {budgetSlice} from './features/budgets/budgetSlice';
 import {categorySlice} from './features/categories/categorySlice';
 import {paymentMethodSlice} from './features/paymentMethods/paymentMethodSlice';
 import {recurringPaymentSlice} from './features/recurringPayments/recurringPaymentSlice';
+import {reportSlice} from './features/reports/reportSlice';
 import {transactionSlice} from './features/transactions/transactionSlice';
 
 // `combineSlices` automatically combines the reducers using
 // their `reducerPath`s, therefore we no longer need to call `combineReducers`.
 const rootReducer = combineSlices(
+  reportSlice,
   categorySlice,
   paymentMethodSlice,
   transactionSlice,

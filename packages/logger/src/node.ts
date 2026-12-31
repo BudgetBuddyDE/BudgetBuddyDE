@@ -105,13 +105,31 @@ const numericFields = new Set([
   'missingScopeCount',
   'upstreamStatus',
   'delegationTtlSeconds',
+  'transactionCount',
+  'executionCount',
+  'budgetCount',
+  'attemptCount',
+  'processed',
+  'sent',
+  'skippedUnchanged',
+  'skippedDuplicate',
+  'failed',
+]);
+const stringFields = new Set([
+  'module',
+  'middleware',
+  'method',
+  'tool',
+  'deliveryId',
+  'periodKey',
+  'status',
+  'errorCode',
 ]);
 const diagnosticNumbers = new Set([
   'count',
   'totalCount',
   'cachedCount',
   'generatedCount',
-  'transactionCount',
   'recurringPaymentCount',
   'deletedCount',
   'attempt',
@@ -119,7 +137,6 @@ const diagnosticNumbers = new Set([
   'ttl',
   'port',
 ]);
-const stringFields = new Set(['module', 'middleware', 'method', 'tool']);
 const diagnosticFields = new Set([
   'operation',
   'table',

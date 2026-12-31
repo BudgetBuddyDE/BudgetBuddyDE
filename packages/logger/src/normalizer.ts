@@ -117,6 +117,16 @@ function sanitize(value: unknown, seen = new Set<object>(), depth = 0): unknown 
     if (key === '__proto__' || key.length > 80) continue;
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (!descriptor || !('value' in descriptor)) continue;
+    // Report delivery IDs correlate attempts independently of the owner's identity.
+    if (
+      depth === 0 &&
+      key === 'deliveryId' &&
+      typeof descriptor.value === 'string' &&
+      /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(descriptor.value)
+    ) {
+      result[key] = descriptor.value;
+      continue;
+    }
     result[key] = isSensitive(key) ? redacted : sanitize(descriptor.value, seen, depth + 1);
   }
   return result;
