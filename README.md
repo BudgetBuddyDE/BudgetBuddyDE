@@ -39,13 +39,15 @@ cd BudgetBuddyDE
 docker compose up -d
 ```
 
-Copy the environment templates, then set the required values:
+From the repository root, copy each `.env.example` template to `.env`. If you already have a local `.env` file, skip its copy command to preserve your settings.
 
 ```bash
 cp apps/webapp/.env.example apps/webapp/.env
 cp services/backend/.env.example services/backend/.env
 cp services/mcp/.env.example services/mcp/.env
 ```
+
+Set the following values in your local `.env` files:
 
 - Set the same random `MCP_SERVICE_SECRET` in the backend and MCP files. Generate it with `openssl rand -hex 32`.
 - Set a secure `AUTH_SECRET` and a valid `RESEND_API_KEY` in the backend.
