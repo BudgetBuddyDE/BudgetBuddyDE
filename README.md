@@ -29,7 +29,11 @@ BudgetBuddyDE is an open-source personal finance manager. It tracks transactions
 
 ## Quick start
 
-For hosted use, open the [BudgetBuddyDE app](https://app.budget-buddy.de).
+### Hosted app
+
+Open the [BudgetBuddyDE app](https://app.budget-buddy.de) in your browser. No local setup is required.
+
+### Local development
 
 To run the full stack locally, you need Node.js 24.21.0, pnpm as pinned in `package.json`, Vite+, and Docker Compose:
 
